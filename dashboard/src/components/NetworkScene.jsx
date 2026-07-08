@@ -273,7 +273,7 @@ const NetworkScene = forwardRef(function NetworkScene({ facilities, edges, onSel
 
         const el = document.createElement("div");
         el.className = "node-label";
-        el.innerHTML = `<span class="nl-dot" style="background:${colorCss(status)}"></span><span class="nl-text">${f.code} \u00b7 ${f.name}</span>`;
+        el.innerHTML = `<span class="nl-dot" style="background:${colorCss(status)}"></span><span class="nl-text">${f.id} \u00b7 ${f.name}</span>`;
         labelLayerRef.current.appendChild(el);
         t.labelEls[idKey] = el;
       } else {

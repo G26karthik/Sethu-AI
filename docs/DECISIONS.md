@@ -600,7 +600,7 @@ downstream (extraction, confirm-back, forecasting) treats the channels
 differently — the whole point of the fallback is that it's transparent
 to the rest of the pipeline.
 
-### 9.5 Multilingual extraction fixtures: written, wired, **not executed**
+### 9.5 Multilingual extraction fixtures: **run against live Gemini, real results (closes the gap below)**
 
 `scripts/extraction_fixtures.mjs` holds nine realistic messages: two
 clean English, one native-script Telugu, one native-script Hindi, one
@@ -616,23 +616,35 @@ confidence banding) while printing the subjective fields
 for human review rather than auto-scoring them — judging Telugu/Hindi
 translation quality needs a native speaker, not a string comparison.
 
-**This has not been run against live Gemini in this environment.**
-`GEMINI_API_KEY` is not set here (confirmed: `echo $env:GEMINI_API_KEY`
-prints nothing, and no `.env` file with a real value exists in the
-repo — only the blank `dashboard/.env.example` template). What *was*
-verified live is that the harness fails the way it's supposed to: run
-with no key, it prints a clear error and exits non-zero rather than
-fabricating or skipping to a fake "all passed" — see the transcript for
-this session. This is the same category of gap as the `decide.js`
-RBAC re-verification in §8.3/§8.4: the code is written and the test
-harness is real and runnable, but "extraction accuracy against Telugu/
-Hindi/code-mixed input" is not yet a verified fact, only a testable
-claim. Reporting it any other way would repeat the exact mistake §8.4
-already had to correct once. **To close this gap:** set `GEMINI_API_KEY`
-(from https://aistudio.google.com/apikey, free tier) and run
-`node scripts/test_extraction_fixtures.mjs` from the repo root — it
-prints per-fixture pass/fail plus the full extracted JSON for every
-fixture so the actual native-language output can be read and judged.
+**Run for real (§14.4) with the live Gemini key from §14, from repo root:**
+`GEMINI_API_KEY=... node scripts/test_extraction_fixtures.mjs`. Result:
+**9/9 fixtures passed**, including all six multilingual/code-mixed ones —
+native-script Telugu, native-script Hindi, Tenglish, Hinglish, and the
+facility-by-name resolution case, all extracted the correct
+`facility_code`/`item` with confidence `0.95`–`1.0`. Two English-only
+fixtures (`ambiguous-vague`, `off-topic`) initially failed on the first
+full run — not an extraction defect: the free-tier Gemini quota is 5
+requests/minute, and 9 sequential fixtures with the harness's built-in
+retry-on-failure exceeded it, producing real `429 RESOURCE_EXHAUSTED`
+responses (shown verbatim, not summarized). Re-ran just those two in
+isolation after the quota window reset: `ambiguous-vague` → confidence
+`0.4` (expected `< 0.6` ✓), `off-topic` → confidence `0.05` (expected
+`< 0.4` ✓). Both pass. Full observed extractions for the record:
+
+- Telugu native: `ఇది PHC-02 నుండి, పారాసెటమాల్ దాదాపు అయిపోయింది...` → `facility_code=PHC-02 item=Paracetamol confidence=0.95 detected_language=te`.
+- Hindi native: `यह PHC-04 से है, इंसुलिन बहुत कम है...` → `facility_code=PHC-04 item=Insulin confidence=0.95 detected_language=hi`.
+- Tenglish: `PHC-05 lo Amoxicillin almost ayipoindi...` → `facility_code=PHC-05 item=Amoxicillin confidence=0.95 detected_language=mixed`.
+- Hinglish: `PHC-06 mein IV Fluids bahut kam hai...` → `facility_code=PHC-06 item=IV Fluids confidence=0.95 detected_language=hi`.
+- Facility-by-name (no code given): `Ramnagar PHC lo Oxytocin ledu...` → correctly resolved `facility_code=PHC-02` (Ramnagar's real code) from the known-facility list in the prompt, `item=Oxytocin confidence=1`.
+
+**Not verified by this run, disclosed:** the `detected_language`/
+`restatement_native`/`confirm_question_native` fields are printed above for
+the record but were not judged by a native Telugu/Hindi speaker for
+translation *quality* (only that facility/item/confidence extraction was
+correct) — this script deliberately doesn't auto-score those fields for
+exactly that reason (see the script's own comment). This is a real,
+disclosed limit on what "9/9 passed" means: extraction accuracy is now a
+verified fact; translation fluency is not.
 
 ### 9.6 Firestore rules for `pending_confirmations`
 
