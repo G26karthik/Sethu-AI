@@ -1,0 +1,14 @@
+{
+  "name": "setu-scripts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "seed": "node seed.mjs",
+    "verify:schema": "node verify_audit_schema_sync.mjs",
+    "test:confirmation": "node test_confirmation_words.mjs",
+    "test:extraction": "node test_extraction_fixtures.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.2"
+  }
+}

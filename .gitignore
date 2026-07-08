@@ -1,0 +1,35 @@
+
+# secrets - never commit
+.secrets/
+*.env
+.env
+.env.*
+!.env.example
+serviceAccountKey*.json
+*firebase-adminsdk*.json
+
+# node
+node_modules/
+dist/
+.vercel/
+npm-debug.log*
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# firebase
+.firebase/
+firebase-debug.log
+firestore-debug.log
+
+# os / editor
+.DS_Store
+Thumbs.db
+
+# local tool state / test artifacts, not part of the project
+.playwright-mcp/
+.claude/settings.local.json
+.cursor/

@@ -1,0 +1,61 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://setu.internal/schemas/audit-log-entry.schema.json",
+  "title": "AuditLogEntry",
+  "description": "Canonical shape of every document written to the audit_log Firestore collection (Block A, ULTIMATE-VISION.md Pillar 5). This is the source of truth for the field list — it is NOT loaded at runtime by dashboard/lib/auditLog.js or dashboard/api/agents/{forecast,allocate}.py (Vercel's Python builder packages each api/*.py file independently, so those files stay self-contained per their own header comments). Instead, each of those three places embeds an identical copy of this schema as AUDIT_LOG_ENTRY_SCHEMA and validates every entry against its own copy before writing. scripts/verify_audit_schema_sync.mjs deep-compares all three embedded copies against this file and fails loudly if any of them drift — run it after changing this file or any of the embedded copies. `recorded_at` is deliberately excluded: it's a server-timestamp sentinel (FieldValue.serverTimestamp() / firestore.SERVER_TIMESTAMP) added by the write helper AFTER an entry has already passed validation, not part of the caller-supplied shape being validated.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_type",
+    "entity_type",
+    "entity_id",
+    "actor_uid",
+    "actor_role",
+    "actor_label",
+    "before",
+    "after",
+    "metadata"
+  ],
+  "properties": {
+    "event_type": {
+      "type": "string",
+      "minLength": 1,
+      "description": "e.g. report.created, forecast.computed, recommendation.created, recommendation.approved, recommendation.rejected."
+    },
+    "entity_type": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The Firestore collection the event is about, e.g. raw_reports, forecasts, recommendations."
+    },
+    "entity_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The affected document's ID."
+    },
+    "actor_uid": {
+      "type": ["string", "null"],
+      "description": "Firebase Auth uid of a human actor, or null for a system/automated actor or a channel with no Firebase identity (WhatsApp/SMS)."
+    },
+    "actor_role": {
+      "type": ["string", "null"],
+      "description": "RBAC role of the actor (see dashboard/lib/domain/roles.js), or null when actor_uid is null."
+    },
+    "actor_label": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Always present, even when uid/role are null — e.g. 'system:forecast_agent', 'whatsapp:***1234', or a district_approver's email."
+    },
+    "before": {
+      "type": ["object", "null"],
+      "description": "Relevant prior state, or null for a creation event."
+    },
+    "after": {
+      "type": ["object", "null"],
+      "description": "Relevant new state, or null when not applicable."
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Anything else worth recording (confidence, model, rationale, method). Always an object, may be empty."
+    }
+  }
+}

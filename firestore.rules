@@ -1,0 +1,297 @@
+rules_version = '2';
+
+// Setu — Firestore security rules (Block A — RBAC, ULTIMATE-VISION.md Pillar 5)
+//
+// Previous version of this file (see docs/DECISIONS.md, section 6, "no
+// auth layer") allowed unconditional public read on every collection and
+// denied all client writes outright. That write-side guarantee is
+// unchanged and still the right design — every write in this app happens
+// server-side through the Admin SDK inside Vercel functions, which
+// bypasses these rules entirely, and that remains the only path allowed
+// to move stock or record a decision. What changes here is the read side:
+// blanket public read is removed because raw_reports and facilities carry
+// personal data (a health worker's or facility's phone number — see
+// docs/GAP-ANALYSIS.md, Pillar 5 flag) that has no business being
+// world-readable. Reads are now scoped by the RBAC role encoded in each
+// authenticated user's Firebase Auth custom claims (see
+// dashboard/lib/domain/roles.js, scripts/create_user.mjs).
+//
+// Three structurally distinct roles (never a flag on one login type):
+//   - district_approver: scoped to THEIR OWN district only, as of Block F.3
+//     (docs/DECISIONS.md §13) — see myDistrictId()/isDistrictApprover()
+//     below. Pre-F.3, district_approver and auditor were bundled into one
+//     "district office staff, sees everything regardless of district"
+//     check; that bundling is now split so district_approver's read access
+//     is genuinely scoped, while auditor keeps unconditional global access
+//     (an auditor's whole point is cross-district oversight).
+//   - auditor: unconditional read access to every operational collection,
+//     across every district — unchanged from pre-F.3.
+//   - facility_reporter: scoped to their own facility only. Firestore
+//     evaluates security rules against a *list* query by proving the
+//     query's own filters guarantee the rule for every possible result —
+//     so a facility_reporter's queries MUST filter by facility_id
+//     themselves (see dashboard/src/hooks/useMyFacility.js), and as of
+//     Block F.3 a district_approver's queries MUST similarly filter by
+//     district_id themselves (see dashboard/src/hooks/*.js), or Firestore
+//     will reject the query outright, not silently return an empty set.
+//
+// Collections that stay deliberately GLOBAL to district-office roles (both
+// district_approver and auditor, unscoped by district) even after Block
+// F.3: drug_items, audit_log, pending_confirmations, the facilities/{id}/
+// private contact subcollection, and (for its own oversight-of-all-users
+// read clause only) users. See docs/DECISIONS.md §13 for why audit_log and
+// pending_confirmations specifically were a disclosed, deliberate scope cut
+// for this pass, not an oversight.
+//
+// Contact info (phone numbers) is split into a subcollection
+// (facilities/{code}/private/contact) with its own, stricter read rule —
+// see the `match /private/{doc}` block below — so it never gets pulled in
+// by a generic "read the facility doc" query.
+
+function isSignedIn() {
+  return request.auth != null;
+}
+
+function role() {
+  return isSignedIn() ? request.auth.token.role : null;
+}
+
+// Block F.3 (docs/DECISIONS.md §13) — split from the bundled meaning below
+// so each collection's rule can independently decide whether it needs
+// unconditional district-office access (isDistrictOfficeStaff(), unchanged
+// meaning, kept for the handful of collections that are still deliberately
+// global — see the per-collection comments) or per-district scoping
+// (isDistrictApprover() alone, combined with myDistrictId() below).
+function isAuditor() {
+  return role() == "auditor";
+}
+
+function isDistrictApprover() {
+  return role() == "district_approver";
+}
+
+// Unchanged behavior/name from pre-F.3 — still "either district-office
+// role," used ONLY where global-regardless-of-district access is still
+// correct (drug_items, audit_log, pending_confirmations, users' oversight
+// clause, and the facilities/{id}/private subcollection). See the module
+// comment below and F.1's disclosed audit_log/pending_confirmations scope
+// cut (docs/DECISIONS.md §13).
+function isDistrictOfficeStaff() {
+  return isDistrictApprover() || isAuditor();
+}
+
+function isFacilityReporter() {
+  return role() == "facility_reporter";
+}
+
+function myFacilityId() {
+  return isSignedIn() ? request.auth.token.facility_id : null;
+}
+
+// Block F.3 — a district_approver's own district, read from their Firebase
+// Auth custom claim (set by scripts/create_user.mjs, see docs/SETUP.md
+// section 4). null for a signed-out request or a token with no claim set.
+function myDistrictId() {
+  return isSignedIn() ? request.auth.token.district_id : null;
+}
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Reference data — low sensitivity, any authenticated role may read.
+    match /drug_items/{itemId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    // Block F.3 (docs/DECISIONS.md §13) — district_approver is now scoped to
+    // resource.data.district_id == myDistrictId(); auditor keeps
+    // unconditional access; facility_reporter's existing per-collection
+    // ownership check is unchanged. As with facility_reporter above,
+    // Firestore's list-query-must-self-filter provability constraint now
+    // ALSO applies to district_approver: a district_approver's own queries
+    // (dashboard/src/hooks/*.js) must include a
+    // `where("district_id", "==", <their own district>)` filter themselves,
+    // or Firestore rejects the query outright rather than silently
+    // returning an empty/wrong-scoped set — see dashboard/src/hooks/
+    // useFacilities.js, useRecommendations.js, useNeedsReview.js,
+    // useDispatches.js (Block F.5) for where that filter is actually added.
+    match /facilities/{facilityId} {
+      allow get: if isAuditor()
+        || (isDistrictApprover() && resource.data.district_id == myDistrictId())
+        || (isFacilityReporter() && myFacilityId() == facilityId);
+      // Block F.3 bug fix (docs/DECISIONS.md §14.3): this used to be
+      // `isAuditor() || isDistrictApprover()` with no resource.data
+      // reference, which is a query-independent boolean — Firestore's
+      // list-provability check (see module comment) only engages when the
+      // rule actually references resource.data, so the old rule let any
+      // district_approver list every district's facilities regardless of
+      // their own query filter. Mirroring the get condition here is what
+      // makes the self-filter requirement real.
+      allow list: if isAuditor() || (isDistrictApprover() && resource.data.district_id == myDistrictId());
+      allow write: if false;
+
+      // Phone numbers live here, never on the parent doc — see module
+      // comment. Deliberately NOT district-scoped (kept exactly as it was
+      // pre-F.3, per docs/DECISIONS.md §13's disclosed scope cut) — this
+      // subcollection has no district_id field of its own to scope against,
+      // and it's already the narrowest-access collection in this file
+      // (district-office roles only, not even facility_reporter for their
+      // own facility).
+      match /private/{doc} {
+        allow read: if isDistrictOfficeStaff();
+        allow write: if false;
+      }
+    }
+
+    match /raw_reports/{reportId} {
+      allow get: if isAuditor()
+        || (isDistrictApprover() && resource.data.district_id == myDistrictId())
+        || (isFacilityReporter() && resource.data.facility_id == myFacilityId());
+      // Block F.3 bug fix (docs/DECISIONS.md §14.3): mirrored from the get
+      // condition above. The prior version of this rule
+      // (`isAuditor() || isDistrictApprover() || isFacilityReporter()`)
+      // never referenced resource.data, so Firestore's list-provability
+      // check never actually engaged — any district_approver or
+      // facility_reporter could list the entire collection regardless of
+      // their own query filter, contrary to what this comment used to claim.
+      allow list: if isAuditor()
+        || (isDistrictApprover() && resource.data.district_id == myDistrictId())
+        || (isFacilityReporter() && resource.data.facility_id == myFacilityId());
+      allow write: if false;
+    }
+
+    match /forecasts/{forecastId} {
+      allow get: if isAuditor()
+        || (isDistrictApprover() && resource.data.district_id == myDistrictId())
+        || (isFacilityReporter() && resource.data.facility_id == myFacilityId());
+      // Block F.3 bug fix (docs/DECISIONS.md §14.3) — same fix as raw_reports above.
+      allow list: if isAuditor()
+        || (isDistrictApprover() && resource.data.district_id == myDistrictId())
+        || (isFacilityReporter() && resource.data.facility_id == myFacilityId());
+      allow write: if false;
+    }
+
+    match /recommendations/{recId} {
+      allow get: if isAuditor()
+        || (isDistrictApprover() && resource.data.district_id == myDistrictId())
+        || (isFacilityReporter() && (resource.data.from_facility == myFacilityId() || resource.data.to_facility == myFacilityId()));
+      // Block F.3 bug fix (docs/DECISIONS.md §14.3) — same fix as raw_reports above.
+      allow list: if isAuditor()
+        || (isDistrictApprover() && resource.data.district_id == myDistrictId())
+        || (isFacilityReporter() && (resource.data.from_facility == myFacilityId() || resource.data.to_facility == myFacilityId()));
+      allow write: if false;
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isAuditor()
+        || (isDistrictApprover() && resource.data.district_id == myDistrictId())
+        || (isFacilityReporter() && resource.data.to_facility_id == myFacilityId());
+      // Block F.3 bug fix (docs/DECISIONS.md §14.3) — same fix as raw_reports above.
+      allow list: if isAuditor()
+        || (isDistrictApprover() && resource.data.district_id == myDistrictId())
+        || (isFacilityReporter() && resource.data.to_facility_id == myFacilityId());
+      allow write: if false;
+    }
+
+    // Block B — confirm-back loop conversation state. District office staff
+    // can read it for visibility into in-flight/stuck conversations; never
+    // client-writable — only dashboard/lib/intakePipeline.js (Admin SDK)
+    // reads/writes it, from the WhatsApp/SMS webhooks. Deliberately NOT
+    // district-scoped as of Block F.3 (docs/DECISIONS.md §13, same
+    // disclosed judgment call as audit_log below) — this collection has no
+    // district_id field, is keyed by phone number rather than facility/
+    // district, and is read only by already-globally-privileged roles.
+    match /pending_confirmations/{phoneKey} {
+      allow read: if isDistrictOfficeStaff();
+      allow write: if false;
+    }
+
+    // Immutable audit log — district office roles may read for oversight;
+    // NO role, including auditor, may write from the client. Every write
+    // comes from dashboard/lib/auditLog.js via the Admin SDK only.
+    // Deliberately NOT district-scoped as of Block F.3 — disclosed,
+    // deliberate scope cut, not an oversight (docs/DECISIONS.md §13): both
+    // this collection and pending_confirmations above are read only by
+    // already-globally-privileged roles, and audit_log's schema is
+    // duplicated across 3 files checked by
+    // scripts/verify_audit_schema_sync.mjs — adding district_id here would
+    // mean re-syncing all 3 copies, judged disproportionate cost for this
+    // pass. Real, known consequence: a district_approver still sees every
+    // district's audit log after Block F, a small disclosed tenant-
+    // isolation gap, not a silent one.
+    match /audit_log/{entryId} {
+      allow read: if isDistrictOfficeStaff();
+      allow write: if false;
+    }
+
+    // Block D.1/D.2/D.3 — dispatch/logistics tracking (ULTIMATE-VISION.md
+    // Pillar 4). Created by dashboard/api/recommendations/decide.js in the
+    // same transaction as an approval; updated to "delivered" by
+    // dashboard/api/dispatches/confirm.js or dashboard/lib/intakePipeline.js's
+    // WhatsApp delivery-confirmation path, and to "escalated" by
+    // dashboard/api/cron/escalate-overdue-dispatches.js. Block F.3: same
+    // district-scoping pattern as recommendations above — district_approver
+    // scoped to resource.data.district_id == myDistrictId(), auditor
+    // unconditional, facility_reporter's existing from/to-facility
+    // ownership check unchanged. No role, ever, writes this from the
+    // client — every write goes through the Admin SDK.
+    match /dispatches/{dispatchId} {
+      allow get: if isAuditor()
+        || (isDistrictApprover() && resource.data.district_id == myDistrictId())
+        || (isFacilityReporter() && (resource.data.from_facility == myFacilityId() || resource.data.to_facility == myFacilityId()));
+      // Block F.3 bug fix (docs/DECISIONS.md §14.3) — same fix as raw_reports above.
+      allow list: if isAuditor()
+        || (isDistrictApprover() && resource.data.district_id == myDistrictId())
+        || (isFacilityReporter() && (resource.data.from_facility == myFacilityId() || resource.data.to_facility == myFacilityId()));
+      allow write: if false;
+    }
+
+    // Block C.3 — one append-only record per decided recommendation
+    // (approved-as-is / modified / rejected), written only by
+    // dashboard/lib/recommendationOutcomes.js inside the same transaction
+    // as the approve/reject decision itself. Same read/write pattern as
+    // audit_log above: district office roles read for oversight, no client
+    // role (including auditor) ever writes. NOT included in Block F.3's
+    // district-scoping list (docs/DECISIONS.md §13's spec named facilities/
+    // raw_reports/forecasts/recommendations/dispatches/notifications
+    // explicitly; recommendation_outcomes was not one of them) — left
+    // exactly as-is, same disclosed-scope-cut category as audit_log/
+    // pending_confirmations above, for the same "read only by already-
+    // globally-privileged roles" reasoning, though this collection DOES
+    // carry a district_id field (added in Block F.1) if this is revisited
+    // later.
+    match /recommendation_outcomes/{entryId} {
+      allow read: if isDistrictOfficeStaff();
+      allow write: if false;
+    }
+
+    // Mirrors Firebase Auth custom claims for dashboard/lib/auth.js's
+    // fallback path. A user may always read their own doc (e.g. to render
+    // "signed in as ..."); auditor keeps unconditional read of any user doc
+    // for oversight of who holds which role. Block F.3: district_approver
+    // is now scoped to only list/read users whose district_id matches their
+    // own, tightened from the pre-F.3 "any district office role sees every
+    // user" behavior. Requires scripts/create_user.mjs to write district_id
+    // onto every users/{uid} doc — confirmed true by reading that script
+    // directly (docs/DECISIONS.md §13): it always writes
+    // `district_id: district` (defaulted to DEFAULT_DISTRICT_ID when
+    // --district is omitted), so this field is never missing on a user doc
+    // created by the supported path. Never client-writable — only
+    // scripts/create_user.mjs (Admin SDK) creates/updates these.
+    match /users/{uid} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == uid
+        || isAuditor()
+        || (isDistrictApprover() && resource.data.district_id == myDistrictId())
+      );
+      allow write: if false;
+    }
+
+    // Deny-by-default for anything not explicitly matched above.
+    match /{document=**} {
+      allow read: if false;
+      allow write: if false;
+    }
+  }
+}

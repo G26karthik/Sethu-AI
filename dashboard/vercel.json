@@ -1,0 +1,15 @@
+{
+  "functions": {
+    "api/**/*.js": { "maxDuration": 30 },
+    "api/agents/*.py": {
+      "maxDuration": 60,
+      "excludeFiles": "**/pulp/solverdir/cbc/{win,osx,linux/32,linux/arm64}/**"
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/escalate-overdue-dispatches",
+      "schedule": "0 3 * * *"
+    }
+  ]
+}

@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Setu — District Health Resource Network</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root{
+    --bg:#0B1220;
+    --bg-deep:#070B14;
+    --surface:#131C2E;
+    --surface-hi:#1B2740;
+    --hairline: rgba(242,237,228,0.09);
+    --hairline-strong: rgba(242,237,228,0.16);
+    --text:#F2EDE4;
+    --text-dim:#9AA2B5;
+    --text-faint:#5A6478;
+    --amber:#E8A33D;
+    --amber-dim: rgba(232,163,61,0.15);
+    --rust:#C1503A;
+    --rust-dim: rgba(193,80,58,0.15);
+    --sage:#4F9D69;
+    --sage-dim: rgba(79,157,105,0.15);
+    --font-display:'IBM Plex Serif', Georgia, serif;
+    --font-body:'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono:'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{background:var(--bg); color:var(--text); font-family:var(--font-body); scroll-behavior:smooth;}
+  body{ overflow-x:hidden; }
+  ::selection{ background:var(--amber); color:#0B1220; }
+  a{color:inherit;}
+
+  .wrap{ max-width:1180px; margin:0 auto; padding:0 32px; }
+
+  /* ---------- NAV ---------- */
+  header.nav{
+    position:fixed; top:0; left:0; right:0; z-index:50;
+    background:linear-gradient(to bottom, rgba(7,11,20,0.92), rgba(7,11,20,0));
+    padding:22px 0 40px;
+  }
+  .nav-row{ display:flex; align-items:center; justify-content:space-between; }
+  .wordmark{ font-family:var(--font-display); font-size:22px; letter-spacing:0.01em; display:flex; align-items:baseline; gap:10px;}
+  .wordmark .dot{ color:var(--amber); }
+  .track-chip{
+    font-family:var(--font-mono); font-size:11px; letter-spacing:0.06em; text-transform:uppercase;
+    color:var(--text-dim); border:1px solid var(--hairline-strong); border-radius:100px;
+    padding:6px 14px; display:flex; align-items:center; gap:8px;
+  }
+  .track-chip .pulse{ width:6px; height:6px; border-radius:50%; background:var(--sage); box-shadow:0 0 0 0 rgba(79,157,105,0.6); animation:pulseDot 2.2s infinite; }
+  @keyframes pulseDot{
+    0%{ box-shadow:0 0 0 0 rgba(79,157,105,0.55); }
+    70%{ box-shadow:0 0 0 8px rgba(79,157,105,0); }
+    100%{ box-shadow:0 0 0 0 rgba(79,157,105,0); }
+  }
+
+  /* ---------- HERO / 3D CANVAS ---------- */
+  .hero{
+    position:relative; height:100vh; min-height:680px; width:100%;
+    display:flex; flex-direction:column; justify-content:flex-end;
+    overflow:hidden;
+  }
+  #scene-canvas{ position:absolute; inset:0; width:100%; height:100%; display:block; }
+  .hero-veil{
+    position:absolute; inset:0;
+    background:
+      radial-gradient(ellipse 60% 50% at 22% 30%, rgba(7,11,20,0.15), rgba(7,11,20,0.55) 60%, rgba(7,11,20,0.92) 100%);
+    pointer-events:none;
+  }
+  .hero-content{ position:relative; z-index:5; padding-bottom:64px; pointer-events:none; }
+  .hero-content .wrap{ pointer-events:none; }
+  .hero-eyebrow{
+    font-family:var(--font-mono); font-size:12px; letter-spacing:0.08em; text-transform:uppercase;
+    color:var(--amber); margin-bottom:18px; display:block;
+  }
+  .hero h1{
+    font-family:var(--font-display); font-weight:500;
+    font-size:clamp(34px, 5.4vw, 68px); line-height:1.04; letter-spacing:-0.01em;
+    max-width:800px; color:var(--text);
+  }
+  .hero h1 em{ font-style:italic; color:var(--amber); }
+  .hero p.lede{
+    font-size:17px; line-height:1.6; color:var(--text-dim); max-width:520px; margin-top:22px;
+  }
+  .hero-cta{ display:flex; gap:14px; margin-top:34px; pointer-events:auto; flex-wrap:wrap; }
+  .btn{
+    font-family:var(--font-body); font-weight:600; font-size:14px; cursor:pointer;
+    border-radius:8px; padding:13px 22px; border:1px solid transparent;
+    transition:transform .15s ease, background .15s ease, border-color .15s ease;
+    display:inline-flex; align-items:center; gap:8px;
+  }
+  .btn:active{ transform:scale(0.97); }
+  .btn-primary{ background:var(--amber); color:#20140A; }
+  .btn-primary:hover{ background:#f0b158; }
+  .btn-ghost{ background:transparent; color:var(--text); border-color:var(--hairline-strong); }
+  .btn-ghost:hover{ border-color:var(--text-dim); }
+
+  .live-ticker{
+    position:relative; z-index:5; pointer-events:none;
+    font-family:var(--font-mono); font-size:12px; color:var(--text-faint);
+    display:flex; gap:26px; padding:20px 0 30px; flex-wrap:wrap;
+  }
+  .live-ticker span b{ color:var(--text-dim); font-weight:500; }
+  .live-ticker .lt-crit b{ color:var(--rust); }
+  .live-ticker .lt-low b{ color:var(--amber); }
+  .live-ticker .lt-ok b{ color:var(--sage); }
+
+  /* ---------- SECTIONS COMMON ---------- */
+  section{ padding:88px 0; position:relative; }
+  .section-head{ max-width:620px; margin-bottom:52px; }
+  .eyebrow-tag{
+    font-family:var(--font-mono); font-size:11px; letter-spacing:0.08em; text-transform:uppercase;
+    color:var(--amber); display:inline-block; margin-bottom:16px;
+  }
+  h2{
+    font-family:var(--font-display); font-weight:500; font-size:clamp(26px,3.4vw,38px);
+    line-height:1.15; letter-spacing:-0.01em;
+  }
+  .section-head p{ color:var(--text-dim); margin-top:14px; font-size:15.5px; line-height:1.65; }
+
+  /* ---------- PROBLEM STATS ---------- */
+  .stat-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:1px; background:var(--hairline); border:1px solid var(--hairline); border-radius:14px; overflow:hidden; }
+  .stat-card{ background:var(--bg); padding:32px 28px; }
+  .stat-tag{ font-family:var(--font-mono); font-size:11px; color:var(--text-faint); letter-spacing:0.06em; text-transform:uppercase; margin-bottom:18px; display:block; }
+  .stat-num{ font-family:var(--font-display); font-size:34px; color:var(--text); line-height:1.1; }
+  .stat-num small{ font-family:var(--font-body); font-size:13px; font-weight:500; color:var(--text-dim); display:block; margin-top:10px; line-height:1.5; }
+
+  /* ---------- STEPPER ---------- */
+  .stepper{ display:flex; gap:0; border:1px solid var(--hairline); border-radius:14px; overflow:hidden; flex-wrap:wrap; }
+  .step{
+    flex:1 1 160px; padding:26px 22px; border-right:1px solid var(--hairline);
+    cursor:pointer; transition:background .2s ease; position:relative;
+  }
+  .step:last-child{ border-right:none; }
+  .step:hover, .step.active{ background:var(--surface); }
+  .step-num{ font-family:var(--font-mono); font-size:11px; color:var(--amber); margin-bottom:14px; display:block; }
+  .step-title{ font-weight:600; font-size:14.5px; margin-bottom:6px; }
+  .step-desc{ font-size:12.5px; color:var(--text-faint); line-height:1.5; }
+  .step.active .step-title{ color:var(--amber); }
+
+  /* ---------- DASHBOARD ---------- */
+  .dash-grid{ display:grid; grid-template-columns:1.15fr 0.85fr; gap:28px; align-items:start; }
+  @media (max-width:880px){ .dash-grid{ grid-template-columns:1fr; } .stat-grid{ grid-template-columns:1fr; } }
+
+  .panel{ background:var(--surface); border:1px solid var(--hairline); border-radius:14px; padding:26px; }
+  .panel-title{ font-family:var(--font-mono); font-size:11px; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-faint); margin-bottom:20px; display:flex; justify-content:space-between; align-items:center; }
+  .panel-title .count{ background:var(--amber-dim); color:var(--amber); padding:2px 9px; border-radius:100px; font-size:10.5px; }
+
+  .rec-card{
+    border:1px solid var(--hairline); border-radius:11px; padding:18px; margin-bottom:12px;
+    background:var(--bg); transition:opacity .35s ease, transform .35s ease;
+  }
+  .rec-card:last-child{ margin-bottom:0; }
+  .rec-route{ display:flex; align-items:center; gap:10px; font-family:var(--font-mono); font-size:12.5px; color:var(--text-dim); margin-bottom:10px; }
+  .rec-route .arrow{ color:var(--amber); }
+  .rec-route .from{ color:var(--sage); }
+  .rec-route .to{ color:var(--rust); }
+  .rec-item{ font-size:14.5px; font-weight:600; margin-bottom:6px; }
+  .rec-reason{ font-size:13px; color:var(--text-dim); line-height:1.55; margin-bottom:16px; }
+  .rec-actions{ display:flex; gap:10px; }
+  .rec-btn{
+    flex:1; font-family:var(--font-body); font-weight:600; font-size:13px; padding:9px 0;
+    border-radius:7px; cursor:pointer; border:1px solid var(--hairline-strong); background:transparent; color:var(--text-dim);
+    transition:all .15s ease;
+  }
+  .rec-btn.approve{ border-color:rgba(79,157,105,0.4); color:var(--sage); }
+  .rec-btn.approve:hover{ background:var(--sage-dim); }
+  .rec-btn.reject:hover{ background:rgba(255,255,255,0.04); color:var(--text); }
+  .rec-card.gone{ opacity:0; transform:translateY(-8px) scale(0.98); pointer-events:none; }
+  .rec-card.resolved{ border-color:rgba(79,157,105,0.35); }
+  .rec-status{ font-family:var(--font-mono); font-size:11.5px; color:var(--sage); display:flex; align-items:center; gap:8px; }
+
+  .empty-state{ text-align:center; padding:34px 10px; color:var(--text-faint); font-size:13.5px; }
+  .empty-state .btn{ margin-top:16px; }
+
+  /* Facility detail panel */
+  .facility-panel .fp-empty{ color:var(--text-faint); font-size:13.5px; line-height:1.6; padding:6px 0 2px; }
+  .fp-name{ font-family:var(--font-display); font-size:19px; margin-bottom:4px; }
+  .fp-tag{ font-family:var(--font-mono); font-size:11.5px; color:var(--text-faint); margin-bottom:20px; display:block; }
+  .fp-row{ display:flex; justify-content:space-between; align-items:center; padding:11px 0; border-top:1px solid var(--hairline); font-size:13.5px; }
+  .fp-row:first-of-type{ border-top:none; }
+  .fp-status-dot{ width:9px; height:9px; border-radius:50%; display:inline-block; margin-right:8px; vertical-align:middle; }
+
+  .legend{ display:flex; gap:18px; margin-top:20px; flex-wrap:wrap; }
+  .legend-item{ display:flex; align-items:center; gap:8px; font-family:var(--font-mono); font-size:11.5px; color:var(--text-faint); }
+  .legend-dot{ width:8px; height:8px; border-radius:50%; }
+
+  /* ---------- STACK STRIP ---------- */
+  .stack-strip{ display:flex; flex-wrap:wrap; gap:12px; }
+  .stack-badge{
+    font-family:var(--font-mono); font-size:12px; color:var(--text-dim);
+    border:1px solid var(--hairline); border-radius:8px; padding:10px 16px;
+    display:flex; align-items:center; gap:10px;
+  }
+  .stack-badge .k{ color:var(--text-faint); }
+  .stack-badge b{ color:var(--text); font-weight:500; }
+
+  /* ---------- FOOTER ---------- */
+  footer{ border-top:1px solid var(--hairline); padding:40px 0 60px; }
+  footer .foot-row{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; }
+  footer p{ font-size:13px; color:var(--text-faint); font-family:var(--font-mono); }
+
+  /* ---------- TOAST ---------- */
+  #toast-stack{ position:fixed; bottom:26px; right:26px; z-index:100; display:flex; flex-direction:column; gap:10px; align-items:flex-end; }
+  .toast{
+    background:var(--surface-hi); border:1px solid var(--hairline-strong); border-radius:10px;
+    padding:14px 18px; font-size:13px; color:var(--text); display:flex; align-items:center; gap:10px;
+    box-shadow:0 12px 30px rgba(0,0,0,0.4);
+    animation:toastIn .35s ease;
+    max-width:320px;
+  }
+  .toast .wa-dot{ width:8px; height:8px; border-radius:50%; background:var(--sage); flex-shrink:0; }
+  @keyframes toastIn{ from{ opacity:0; transform:translateY(10px);} to{ opacity:1; transform:translateY(0);} }
+  .toast.leave{ animation:toastOut .3s ease forwards; }
+  @keyframes toastOut{ to{ opacity:0; transform:translateX(20px);} }
+
+  /* Node label overlay */
+  #label-layer{ position:absolute; inset:0; pointer-events:none; z-index:4; }
+  .node-label{
+    position:absolute; transform:translate(-50%,-140%); font-family:var(--font-mono); font-size:10.5px;
+    color:var(--text-dim); white-space:nowrap; letter-spacing:0.02em;
+    display:flex; align-items:center; gap:6px; opacity:0.85; pointer-events:none;
+    text-shadow: 0 2px 8px rgba(7,11,20,0.9);
+  }
+  .node-label .nl-dot{ width:6px; height:6px; border-radius:50%; }
+
+  @media (max-width:640px){
+    .wrap{ padding:0 20px; }
+    section{ padding:64px 0; }
+    .stepper{ flex-direction:column; }
+    .step{ border-right:none; border-bottom:1px solid var(--hairline); }
+  }
+
+  :focus-visible{ outline:2px solid var(--amber); outline-offset:2px; border-radius:4px; }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation-duration:0.01ms !important; animation-iteration-count:1 !important; transition-duration:0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<div id="toast-stack"></div>
+
+<header class="nav">
+  <div class="wrap nav-row">
+    <div class="wordmark">Setu<span class="dot">.</span></div>
+    <div class="track-chip"><span class="pulse"></span> Track 3 · Smart Health · Live prototype</div>
+  </div>
+</header>
+
+<section class="hero">
+  <canvas id="scene-canvas"></canvas>
+  <div id="label-layer"></div>
+  <div class="hero-veil"></div>
+  <div class="hero-content">
+    <div class="wrap">
+      <span class="hero-eyebrow">District Health Resource Network</span>
+      <h1>The next stock-out is <em>predictable</em>.<br>The fix should be too.</h1>
+      <p class="lede">Setu turns the WhatsApp updates health workers already send into a live district map — forecasting shortages before they happen, and recommending exactly which facility should send what to whom.</p>
+      <div class="hero-cta">
+        <button class="btn btn-primary" id="btn-simulate">Simulate a new report</button>
+        <a href="#how" class="btn btn-ghost">See how it works ↓</a>
+      </div>
+    </div>
+  </div>
+  <div class="wrap live-ticker" id="live-ticker"></div>
+</section>
+
+<section id="problem">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow-tag">The gap</span>
+      <h2>1.6 lakh facilities. Zero shared visibility.</h2>
+      <p>Diagnostic AI already tells a patient what's wrong. Nothing looks across a district and tells a health centre it's about to run out — while the PHC twelve kilometres away has surplus of the exact same item.</p>
+    </div>
+    <div class="stat-grid">
+      <div class="stat-card">
+        <span class="stat-tag">PHC-NET / scale</span>
+        <div class="stat-num">1,60,000<small>Primary Health Centres nationwide, each tracking stock, footfall, beds and doctor attendance largely by hand.</small></div>
+      </div>
+      <div class="stat-card">
+        <span class="stat-tag">PHC-NET / gap</span>
+        <div class="stat-num">0<small>Deployed India systems found that coordinate resources across a facility network in real time.</small></div>
+      </div>
+      <div class="stat-card">
+        <span class="stat-tag">PHC-NET / cost</span>
+        <div class="stat-num">Days<small>Typical time between a shortage occurring and a manual escalation resolving it. Setu's target: hours.</small></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow-tag">How it works</span>
+      <h2>Six steps, one human checkpoint.</h2>
+      <p>Every recommendation is generated by real forecasting and optimization models — and every transfer still needs a person to say yes.</p>
+    </div>
+    <div class="stepper" id="stepper">
+      <div class="step active" data-step="0"><span class="step-num">01</span><div class="step-title">Report</div><div class="step-desc">Health worker sends a WhatsApp update in plain language.</div></div>
+      <div class="step" data-step="1"><span class="step-num">02</span><div class="step-title">Extract</div><div class="step-desc">Gemini Flash turns the message into structured stock data.</div></div>
+      <div class="step" data-step="2"><span class="step-num">03</span><div class="step-title">Forecast</div><div class="step-desc">A time-series model predicts which facility runs short, and when.</div></div>
+      <div class="step" data-step="3"><span class="step-num">04</span><div class="step-title">Recommend</div><div class="step-desc">An optimizer proposes the cheapest transfer that covers the gap.</div></div>
+      <div class="step" data-step="4"><span class="step-num">05</span><div class="step-title">Approve</div><div class="step-desc">District office reviews and approves — nothing moves on its own.</div></div>
+      <div class="step" data-step="5"><span class="step-num">06</span><div class="step-title">Notify</div><div class="step-desc">Both facilities get a WhatsApp confirmation with quantity and timing.</div></div>
+    </div>
+  </div>
+</section>
+
+<section id="dashboard">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow-tag">District office view</span>
+      <h2>Click a node above, or act on a recommendation below.</h2>
+      <p>This is a live client-side simulation standing in for the real Firestore-backed dashboard described in the architecture doc — the interaction model is real, the backend calls are mocked.</p>
+    </div>
+    <div class="dash-grid">
+      <div class="panel">
+        <div class="panel-title">Pending recommendations <span class="count" id="rec-count">0</span></div>
+        <div id="rec-list"></div>
+      </div>
+      <div class="panel facility-panel">
+        <div class="panel-title">Facility detail</div>
+        <div id="facility-detail"><div class="fp-empty">Click any node in the network above to inspect its live stock status, or hover to preview.</div></div>
+        <div class="legend">
+          <div class="legend-item"><span class="legend-dot" style="background:var(--sage)"></span>Healthy</div>
+          <div class="legend-item"><span class="legend-dot" style="background:var(--amber)"></span>Low</div>
+          <div class="legend-item"><span class="legend-dot" style="background:var(--rust)"></span>Critical</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="stack">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow-tag">Built on</span>
+      <h2>Zero-budget, Google Cloud–compliant.</h2>
+    </div>
+    <div class="stack-strip">
+      <div class="stack-badge"><span class="k">intake</span><b>Twilio WhatsApp Sandbox</b></div>
+      <div class="stack-badge"><span class="k">extraction</span><b>Gemini 2.5/3.5 Flash</b></div>
+      <div class="stack-badge"><span class="k">forecast</span><b>Open-source time-series (Prophet)</b></div>
+      <div class="stack-badge"><span class="k">allocation</span><b>Open-source LP solver (PuLP)</b></div>
+      <div class="stack-badge"><span class="k">backend</span><b>Firebase Spark</b></div>
+      <div class="stack-badge"><span class="k">visualization</span><b>Three.js</b></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot-row">
+    <p>Setu — District Health Resource Network · Track 3, Smart Health</p>
+    <p>Build with AI: Code for Communities · Hack2Skill × Google Cloud</p>
+  </div>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+"use strict";
+
+/* ---------------- STATE ---------------- */
+
+var FACILITIES = [
+  { id:0, code:"PHC-01", name:"Chandapur Town",  pos:[-3.2, 0, 1.4],  stock:78, item:null },
+  { id:1, code:"PHC-02", name:"Ramnagar",         pos:[ 2.6, 0,-2.1],  stock:22, item:"Paracetamol" },
+  { id:2, code:"PHC-03", name:"Kothapalle",       pos:[ 4.4, 0, 1.8],  stock:85, item:null },
+  { id:3, code:"PHC-04", name:"Devarakonda",      pos:[-0.6, 0,-3.4],  stock:45, item:"ORS" },
+  { id:4, code:"PHC-05", name:"Narsapur Rural",   pos:[-4.8, 0,-1.6],  stock:90, item:null },
+  { id:5, code:"PHC-06", name:"Bikkanapalle",     pos:[ 0.8, 0, 3.2],  stock:15, item:"Amoxicillin" },
+  { id:6, code:"PHC-07", name:"Yellareddy",       pos:[ 5.6, 0,-0.4],  stock:38, item:"IV Fluids" }
+];
+
+var EDGES = [[0,1],[0,3],[0,4],[0,5],[1,2],[1,3],[1,6],[2,6],[3,4],[3,5],[4,5]];
+
+var ITEM_POOL = ["Paracetamol","ORS","Amoxicillin","IV Fluids","Insulin","Oxytocin"];
+
+var recIdCounter = 0;
+var state = {
+  recommendations: [],
+  selectedFacility: null
+};
+
+function statusOf(stock){
+  if (stock < 30) return "critical";
+  if (stock < 60) return "low";
+  return "healthy";
+}
+function colorHexOf(status){
+  if (status === "critical") return 0xC1503A;
+  if (status === "low") return 0xE8A33D;
+  return 0x4F9D69;
+}
+function colorCssOf(status){
+  if (status === "critical") return "#C1503A";
+  if (status === "low") return "#E8A33D";
+  return "#4F9D69";
+}
+function facilityById(id){
+  for (var i=0;i<FACILITIES.length;i++){ if (FACILITIES[i].id === id) return FACILITIES[i]; }
+  return null;
+}
+function neighborsOf(id){
+  var out = [];
+  for (var i=0;i<EDGES.length;i++){
+    var e = EDGES[i];
+    if (e[0] === id) out.push(e[1]);
+    else if (e[1] === id) out.push(e[0]);
+  }
+  return out;
+}
+
+function makeRecommendation(fromId, toId, item, qty, reasonEta){
+  recIdCounter += 1;
+  var from = facilityById(fromId), to = facilityById(toId);
+  return {
+    id: "rec-" + recIdCounter,
+    fromId: fromId, toId: toId,
+    item: item, qty: qty,
+    reason: from.name + " holds surplus " + item + " stock; " + to.name +
+            "'s forecast shows a possible stockout within " + reasonEta + ".",
+    status: "pending"
+  };
+}
+
+state.recommendations.push(makeRecommendation(2, 1, "Paracetamol", 40, "2 days"));
+state.recommendations.push(makeRecommendation(4, 5, "Amoxicillin", 25, "1 day"));
+
+/* ---------------- THREE.JS SCENE ---------------- */
+
+var canvas = document.getElementById("scene-canvas");
+var labelLayer = document.getElementById("label-layer");
+var heroEl = document.querySelector(".hero");
+
+var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera(48, 1, 0.1, 100);
+camera.position.set(0.6, 4.4, 10.5);
+camera.lookAt(0, -0.3, 0);
+
+var ambient = new THREE.AmbientLight(0x33406b, 1.4);
+scene.add(ambient);
+var keyLight = new THREE.PointLight(0xffdca8, 1.1, 40);
+keyLight.position.set(6, 8, 8);
+scene.add(keyLight);
+var rimLight = new THREE.PointLight(0x5a7bd6, 0.5, 40);
+rimLight.position.set(-8, 4, -6);
+scene.add(rimLight);
+
+/* ground grid, static */
+var grid = new THREE.GridHelper(20, 20, 0x3a4560, 0x232d44);
+grid.position.y = -1.6;
+grid.material.transparent = true;
+grid.material.opacity = 0.16;
+scene.add(grid);
+
+/* starfield, static */
+var starGeom = new THREE.BufferGeometry();
+var STAR_COUNT = 260;
+var starPositions = new Float32Array(STAR_COUNT * 3);
+for (var s = 0; s < STAR_COUNT; s++){
+  starPositions[s*3+0] = (Math.random()-0.5) * 40;
+  starPositions[s*3+1] = Math.random() * 14 + 1;
+  starPositions[s*3+2] = (Math.random()-0.5) * 40;
+}
+starGeom.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
+var starMat = new THREE.PointsMaterial({ color: 0x5a6478, size: 0.045, transparent: true, opacity: 0.4, sizeAttenuation: true });
+var stars = new THREE.Points(starGeom, starMat);
+scene.add(stars);
+
+/* rotating network group */
+var networkGroup = new THREE.Group();
+scene.add(networkGroup);
+
+var nodeMeshes = {};   // id -> mesh
+var glowMeshes = {};   // id -> mesh
+var pulseUntil = {};   // id -> timestamp
+
+FACILITIES.forEach(function(f){
+  var status = statusOf(f.stock);
+  var color = colorHexOf(status);
+
+  var glowGeom = new THREE.SphereGeometry(0.42, 20, 20);
+  var glowMat = new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.16 });
+  var glow = new THREE.Mesh(glowGeom, glowMat);
+  glow.position.set(f.pos[0], f.pos[1], f.pos[2]);
+  networkGroup.add(glow);
+  glowMeshes[f.id] = glow;
+
+  var geom = new THREE.SphereGeometry(0.22, 26, 26);
+  var mat = new THREE.MeshStandardMaterial({ color: color, emissive: color, emissiveIntensity: 0.45, roughness: 0.45, metalness: 0.15 });
+  var mesh = new THREE.Mesh(geom, mat);
+  mesh.position.set(f.pos[0], f.pos[1], f.pos[2]);
+  mesh.userData.facilityId = f.id;
+  networkGroup.add(mesh);
+  nodeMeshes[f.id] = mesh;
+});
+
+EDGES.forEach(function(e){
+  var a = facilityById(e[0]).pos, b = facilityById(e[1]).pos;
+  var geom = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(a[0], a[1], a[2]),
+    new THREE.Vector3(b[0], b[1], b[2])
+  ]);
+  var mat = new THREE.LineBasicMaterial({ color: 0x3a4560, transparent: true, opacity: 0.38 });
+  var line = new THREE.Line(geom, mat);
+  networkGroup.add(line);
+});
+
+/* label DOM elements */
+var labelEls = {};
+FACILITIES.forEach(function(f){
+  var el = document.createElement("div");
+  el.className = "node-label";
+  el.innerHTML = '<span class="nl-dot"></span><span class="nl-text">' + f.code + " · " + f.name + "</span>";
+  labelLayer.appendChild(el);
+  labelEls[f.id] = el;
+});
+
+function refreshNodeVisual(id){
+  var f = facilityById(id);
+  var status = statusOf(f.stock);
+  var color = colorHexOf(status);
+  nodeMeshes[id].material.color.setHex(color);
+  nodeMeshes[id].material.emissive.setHex(color);
+  glowMeshes[id].material.color.setHex(color);
+  var dot = labelEls[id].querySelector(".nl-dot");
+  if (dot) dot.style.background = colorCssOf(status);
+}
+FACILITIES.forEach(function(f){ refreshNodeVisual(f.id); });
+
+/* particle transfer animation */
+var activeParticles = [];
+
+function easeInOutCubic(t){
+  return t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2, 3)/2;
+}
+
+function launchParticle(fromId, toId, onArrive){
+  var a = facilityById(fromId).pos, b = facilityById(toId).pos;
+  var fromVec = new THREE.Vector3(a[0], a[1], a[2]);
+  var toVec = new THREE.Vector3(b[0], b[1], b[2]);
+  var mid = fromVec.clone().add(toVec).multiplyScalar(0.5);
+  var dist = fromVec.distanceTo(toVec);
+  mid.y += 0.9 + dist * 0.12;
+  var curve = new THREE.QuadraticBezierCurve3(fromVec, mid, toVec);
+
+  var geom = new THREE.SphereGeometry(0.1, 16, 16);
+  var mat = new THREE.MeshBasicMaterial({ color: 0xE8A33D });
+  var mesh = new THREE.Mesh(geom, mat);
+  mesh.position.copy(fromVec);
+  networkGroup.add(mesh);
+
+  var glowGeom = new THREE.SphereGeometry(0.2, 12, 12);
+  var glowMat = new THREE.MeshBasicMaterial({ color: 0xE8A33D, transparent: true, opacity: 0.35 });
+  var glowMesh = new THREE.Mesh(glowGeom, glowMat);
+  glowMesh.position.copy(fromVec);
+  networkGroup.add(glowMesh);
+
+  activeParticles.push({
+    mesh: mesh, glow: glowMesh, curve: curve,
+    start: performance.now(), duration: 1900,
+    onArrive: onArrive
+  });
+}
+
+function updateParticles(now){
+  for (var i = activeParticles.length - 1; i >= 0; i--){
+    var p = activeParticles[i];
+    var t = (now - p.start) / p.duration;
+    if (t >= 1){
+      networkGroup.remove(p.mesh);
+      networkGroup.remove(p.glow);
+      activeParticles.splice(i, 1);
+      if (p.onArrive) p.onArrive();
+      continue;
+    }
+    var eased = easeInOutCubic(Math.max(0, t));
+    var point = p.curve.getPoint(eased);
+    p.mesh.position.copy(point);
+    p.glow.position.copy(point);
+    var pulse = 1 + 0.25 * Math.sin(now * 0.02);
+    p.glow.scale.setScalar(pulse);
+  }
+}
+
+/* raycasting for clicks / hover */
+var raycaster = new THREE.Raycaster();
+var mouseNDC = new THREE.Vector2(10, 10);
+var hoverTarget = null;
+
+function updateMouseNDC(evt){
+  var rect = canvas.getBoundingClientRect();
+  mouseNDC.x = ((evt.clientX - rect.left) / rect.width) * 2 - 1;
+  mouseNDC.y = -((evt.clientY - rect.top) / rect.height) * 2 + 1;
+}
+
+canvas.addEventListener("pointermove", function(evt){
+  updateMouseNDC(evt);
+  parallax.targetX = mouseNDC.x;
+  parallax.targetY = mouseNDC.y;
+
+  raycaster.setFromCamera(mouseNDC, camera);
+  var hits = raycaster.intersectObjects(Object.values(nodeMeshes));
+  if (hits.length){
+    canvas.style.cursor = "pointer";
+    hoverTarget = hits[0].object.userData.facilityId;
+  } else {
+    canvas.style.cursor = "default";
+    hoverTarget = null;
+  }
+});
+
+canvas.addEventListener("click", function(evt){
+  updateMouseNDC(evt);
+  raycaster.setFromCamera(mouseNDC, camera);
+  var hits = raycaster.intersectObjects(Object.values(nodeMeshes));
+  if (hits.length){
+    selectFacility(hits[0].object.userData.facilityId);
+  }
+});
+
+var parallax = { x:0, y:0, targetX:0, targetY:0 };
+
+/* resize handling */
+function resizeScene(){
+  var rect = heroEl.getBoundingClientRect();
+  camera.aspect = rect.width / rect.height;
+  camera.updateProjectionMatrix();
+  renderer.setSize(rect.width, rect.height, false);
+}
+window.addEventListener("resize", resizeScene);
+resizeScene();
+
+/* render loop */
+var tmpVec = new THREE.Vector3();
+function updateLabels(){
+  var rect = heroEl.getBoundingClientRect();
+  FACILITIES.forEach(function(f){
+    var mesh = nodeMeshes[f.id];
+    mesh.getWorldPosition(tmpVec);
+    var projected = tmpVec.clone().project(camera);
+    var behind = projected.z > 1;
+    var x = (projected.x * 0.5 + 0.5) * rect.width;
+    var y = (-(projected.y * 0.5) + 0.5) * rect.height;
+    var el = labelEls[f.id];
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+    el.style.opacity = behind ? "0" : (f.id === state.selectedFacility ? "1" : "0.85");
+  });
+}
+
+function animate(now){
+  requestAnimationFrame(animate);
+  networkGroup.rotation.y += 0.0018;
+
+  parallax.x += (parallax.targetX - parallax.x) * 0.03;
+  parallax.y += (parallax.targetY - parallax.y) * 0.03;
+  camera.position.x = 0.6 + parallax.x * 0.9;
+  camera.position.y = 4.4 - parallax.y * 0.6;
+  camera.lookAt(0, -0.3, 0);
+
+  Object.keys(pulseUntil).forEach(function(idStr){
+    var id = Number(idStr);
+    var mesh = nodeMeshes[id];
+    if (now < pulseUntil[id]){
+      var s = 1 + 0.35 * Math.abs(Math.sin(now * 0.008));
+      mesh.scale.setScalar(s);
+    } else {
+      mesh.scale.setScalar(1);
+    }
+  });
+
+  updateParticles(now);
+  updateLabels();
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(animate);
+
+/* ---------------- UI: facility detail panel ---------------- */
+
+function selectFacility(id){
+  state.selectedFacility = id;
+  pulseUntil[id] = performance.now() + 900;
+  var f = facilityById(id);
+  var status = statusOf(f.stock);
+  var el = document.getElementById("facility-detail");
+  var itemRow = f.item
+    ? '<div class="fp-row"><span>Watch item</span><span>' + f.item + '</span></div>'
+    : '<div class="fp-row"><span>Watch item</span><span style="color:var(--text-faint)">None flagged</span></div>';
+  el.innerHTML =
+    '<div class="fp-name">' + f.name + '</div>' +
+    '<span class="fp-tag">' + f.code + ' · district network</span>' +
+    '<div class="fp-row"><span><span class="fp-status-dot" style="background:' + colorCssOf(status) + '"></span>Stock index</span><span>' + f.stock + ' / 100</span></div>' +
+    itemRow +
+    '<div class="fp-row"><span>Status</span><span style="color:' + colorCssOf(status) + '; text-transform:capitalize">' + status + '</span></div>' +
+    '<div class="fp-row"><span>Connected routes</span><span>' + neighborsOf(id).length + '</span></div>';
+}
+
+/* ---------------- UI: recommendations ---------------- */
+
+var recListEl = document.getElementById("rec-list");
+var recCountEl = document.getElementById("rec-count");
+
+function renderRecommendations(){
+  var pending = state.recommendations.filter(function(r){ return r.status === "pending" || r.status === "approving"; });
+  recCountEl.textContent = pending.length;
+
+  if (!state.recommendations.length){
+    recListEl.innerHTML = '<div class="empty-state">No open recommendations. The network is balanced.<br><button class="btn btn-primary" id="btn-simulate-empty">Simulate a new report</button></div>';
+    var b = document.getElementById("btn-simulate-empty");
+    if (b) b.addEventListener("click", simulateNewReport);
+    return;
+  }
+
+  recListEl.innerHTML = state.recommendations.map(function(r){
+    var from = facilityById(r.fromId), to = facilityById(r.toId);
+    if (r.status === "approved"){
+      return '<div class="rec-card resolved" data-id="' + r.id + '">' +
+        '<div class="rec-route"><span class="from">' + from.code + '</span><span class="arrow">→</span><span class="to">' + to.code + '</span></div>' +
+        '<div class="rec-item">' + r.qty + ' units · ' + r.item + '</div>' +
+        '<div class="rec-status">✓ Approved — WhatsApp confirmation sent</div>' +
+        '</div>';
+    }
+    if (r.status === "rejected"){
+      return '';
+    }
+    var disabled = r.status === "approving" ? "disabled" : "";
+    return '<div class="rec-card" data-id="' + r.id + '">' +
+      '<div class="rec-route"><span class="from">' + from.code + '</span><span class="arrow">→</span><span class="to">' + to.code + '</span></div>' +
+      '<div class="rec-item">' + r.qty + ' units · ' + r.item + '</div>' +
+      '<div class="rec-reason">' + r.reason + '</div>' +
+      '<div class="rec-actions">' +
+        '<button class="rec-btn approve" data-action="approve" data-id="' + r.id + '" ' + disabled + '>Approve</button>' +
+        '<button class="rec-btn reject" data-action="reject" data-id="' + r.id + '" ' + disabled + '>Reject</button>' +
+      '</div>' +
+      '</div>';
+  }).join("");
+}
+
+recListEl.addEventListener("click", function(evt){
+  var btn = evt.target.closest("[data-action]");
+  if (!btn) return;
+  var id = btn.getAttribute("data-id");
+  var action = btn.getAttribute("data-action");
+  var rec = state.recommendations.find(function(r){ return r.id === id; });
+  if (!rec) return;
+
+  if (action === "approve"){
+    rec.status = "approving";
+    renderRecommendations();
+    launchParticle(rec.fromId, rec.toId, function(){
+      var from = facilityById(rec.fromId), to = facilityById(rec.toId);
+      to.stock = Math.min(100, to.stock + rec.qty * 1.3);
+      from.stock = Math.max(5, from.stock - 12);
+      refreshNodeVisual(from.id);
+      refreshNodeVisual(to.id);
+      pulseUntil[to.id] = performance.now() + 1100;
+      rec.status = "approved";
+      renderRecommendations();
+      renderTicker();
+      pushToast(to.name + " confirmed via WhatsApp — " + rec.qty + " units of " + rec.item + " incoming from " + from.name + ".", true);
+      setTimeout(function(){
+        var card = recListEl.querySelector('.rec-card[data-id="' + rec.id + '"]');
+        if (card) card.classList.add("gone");
+        setTimeout(function(){
+          state.recommendations = state.recommendations.filter(function(r){ return r.id !== rec.id; });
+          renderRecommendations();
+        }, 380);
+      }, 2600);
+    });
+  }
+
+  if (action === "reject"){
+    rec.status = "rejected";
+    var card = recListEl.querySelector('.rec-card[data-id="' + rec.id + '"]');
+    if (card) card.classList.add("gone");
+    pushToast("Recommendation dismissed — flagged for manual review by the district office.", false);
+    setTimeout(function(){
+      state.recommendations = state.recommendations.filter(function(r){ return r.id !== rec.id; });
+      renderRecommendations();
+    }, 380);
+  }
+});
+
+/* ---------------- UI: simulate new report ---------------- */
+
+function simulateNewReport(){
+  var idx = Math.floor(Math.random() * FACILITIES.length);
+  var f = FACILITIES[idx];
+  var drop = 15 + Math.floor(Math.random() * 25);
+  f.stock = Math.max(4, f.stock - drop);
+  var item = ITEM_POOL[Math.floor(Math.random() * ITEM_POOL.length)];
+  f.item = item;
+  refreshNodeVisual(f.id);
+  pulseUntil[f.id] = performance.now() + 1100;
+  pushToast("New report from " + f.name + " via WhatsApp — " + item + " running low.", true);
+
+  var status = statusOf(f.stock);
+  if (status !== "healthy"){
+    var already = state.recommendations.some(function(r){ return r.toId === f.id && r.status !== "approved" && r.status !== "rejected"; });
+    if (!already){
+      var neighbors = neighborsOf(f.id).map(facilityById).filter(function(n){ return statusOf(n.stock) === "healthy"; });
+      neighbors.sort(function(a,b){ return b.stock - a.stock; });
+      if (neighbors.length){
+        var source = neighbors[0];
+        var qty = 15 + Math.floor(Math.random() * 30);
+        var eta = (1 + Math.floor(Math.random() * 3)) + " day" + (Math.random() > 0.5 ? "s" : "");
+        state.recommendations.push(makeRecommendation(source.id, f.id, item, qty, eta));
+        renderRecommendations();
+      }
+    }
+  }
+  renderTicker();
+}
+
+document.getElementById("btn-simulate").addEventListener("click", simulateNewReport);
+
+/* ---------------- UI: live ticker ---------------- */
+
+function renderTicker(){
+  var counts = { critical:0, low:0, healthy:0 };
+  FACILITIES.forEach(function(f){ counts[statusOf(f.stock)]++; });
+  var pending = state.recommendations.filter(function(r){ return r.status === "pending" || r.status === "approving"; }).length;
+  var el = document.getElementById("live-ticker");
+  el.innerHTML =
+    '<span class="lt-crit">Critical <b>' + counts.critical + '</b></span>' +
+    '<span class="lt-low">Low stock <b>' + counts.low + '</b></span>' +
+    '<span class="lt-ok">Healthy <b>' + counts.healthy + '</b></span>' +
+    '<span>Pending approvals <b>' + pending + '</b></span>';
+}
+
+/* ---------------- UI: toasts ---------------- */
+
+function pushToast(msg, positive){
+  var stack = document.getElementById("toast-stack");
+  var el = document.createElement("div");
+  el.className = "toast";
+  el.innerHTML = '<span class="wa-dot" style="background:' + (positive ? "#4F9D69" : "#5A6478") + '"></span><span>' + msg + '</span>';
+  stack.appendChild(el);
+  setTimeout(function(){
+    el.classList.add("leave");
+    setTimeout(function(){ stack.removeChild(el); }, 320);
+  }, 4200);
+}
+
+/* ---------------- UI: stepper ---------------- */
+
+var stepEls = Array.prototype.slice.call(document.querySelectorAll("#stepper .step"));
+var stepAutoTimer = null;
+var stepIndex = 0;
+
+function setActiveStep(i){
+  stepEls.forEach(function(el){ el.classList.remove("active"); });
+  stepEls[i].classList.add("active");
+  stepIndex = i;
+}
+function startStepAuto(){
+  if (stepAutoTimer) clearInterval(stepAutoTimer);
+  stepAutoTimer = setInterval(function(){
+    setActiveStep((stepIndex + 1) % stepEls.length);
+  }, 3200);
+}
+stepEls.forEach(function(el, i){
+  el.addEventListener("click", function(){
+    setActiveStep(i);
+    if (stepAutoTimer) clearInterval(stepAutoTimer);
+  });
+});
+startStepAuto();
+
+/* ---------------- initial paint ---------------- */
+
+renderRecommendations();
+renderTicker();
+
+})();
+
+</script>
+</body>
+</html>

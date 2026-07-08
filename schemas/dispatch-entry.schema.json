@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://setu.internal/schemas/dispatch-entry.schema.json",
+  "title": "DispatchEntry",
+  "description": "Canonical shape of every document written to the dispatches Firestore collection (Block D.1, ULTIMATE-VISION.md Pillar 4: 'the loop doesn't end at approved'). Documentation only, like schemas/recommendation-outcome-entry.schema.json — dashboard/lib/dispatches.js (DISPATCH_SCHEMA) is the one and only runtime copy. Only Node Vercel functions ever write or update this collection (dashboard/api/recommendations/decide.js creates it; dashboard/api/dispatches/confirm.js and dashboard/lib/intakePipeline.js's WhatsApp delivery-confirmation path mark it delivered; dashboard/api/cron/escalate-overdue-dispatches.js marks it escalated) — no Python agent touches it, so there's no cross-language packaging constraint forcing duplication the way audit_log's schema has. scripts/verify_audit_schema_sync.mjs intentionally does not check this file, for the same reason documented in docs/DECISIONS.md section 10.3 for recommendation_outcomes. `dispatched_at` and `escalated_at` are deliberately excluded here for the same reason `recorded_at` is excluded from the audit-log schema: they are server-timestamp sentinels added by the write helper after validation, not part of the caller-supplied shape.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "recommendation_id",
+    "from_facility",
+    "to_facility",
+    "item",
+    "qty",
+    "status",
+    "expected_arrival_at",
+    "eta_hours",
+    "confirmed_at",
+    "confirmed_by_uid",
+    "confirmed_by_role",
+    "confirmed_by_label"
+  ],
+  "properties": {
+    "recommendation_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The recommendations/{id} document this dispatch fulfills."
+    },
+    "from_facility": { "type": "string", "minLength": 1 },
+    "to_facility": { "type": "string", "minLength": 1 },
+    "item": { "type": "string", "minLength": 1 },
+    "qty": {
+      "type": "number",
+      "description": "The qty actually approved (see recommendation_outcomes.final_qty for the same number, captured independently)."
+    },
+    "status": {
+      "type": "string",
+      "enum": ["in_transit", "delivered", "escalated"]
+    },
+    "expected_arrival_at": {
+      "type": "object",
+      "description": "Firestore Timestamp computed at dispatch-creation time as dispatched_at + eta_hours. A disclosed illustrative ETA estimate (see dashboard/lib/dispatches.js computeEtaHours()), not real logistics/fleet data — there is no vehicles/transport-time data source anywhere in this codebase."
+    },
+    "eta_hours": {
+      "type": "number",
+      "description": "The ETA estimate (hours) that produced expected_arrival_at, persisted so the number shown in the approval WhatsApp notification and the number used for the escalation cron are provably the same value, not regenerated twice."
+    },
+    "confirmed_at": {
+      "type": ["object", "null"],
+      "description": "Firestore Timestamp of delivery confirmation, or null until confirmed."
+    },
+    "confirmed_by_uid": {
+      "type": ["string", "null"],
+      "description": "Firebase Auth uid of the confirming facility_reporter (UI channel), or null for the WhatsApp channel (no Firebase identity) or until confirmed."
+    },
+    "confirmed_by_role": {
+      "type": ["string", "null"],
+      "description": "RBAC role of the confirmer (UI channel only), or null for the WhatsApp channel or until confirmed."
+    },
+    "confirmed_by_label": {
+      "type": ["string", "null"],
+      "description": "Human-readable actor label — an email (UI channel) or a truncated phone number 'whatsapp:***1234' (WhatsApp channel, matching dashboard/lib/intakePipeline.js's intakeActor() convention) — or null until confirmed."
+    }
+  }
+}
