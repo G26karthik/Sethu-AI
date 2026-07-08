@@ -8,6 +8,7 @@ export default function Hero({ facilities, edges, onSelectFacility, selectedId, 
       <div className="hero-veil"></div>
       <div className="hero-content">
         <div className="wrap">
+          <span className="hero-file-ref">File No. SETU/DHRN/2026 — Live Register</span>
           <span className="hero-eyebrow">District Health Resource Network</span>
           <h1>
             The next stock-out is <em>predictable</em>.
