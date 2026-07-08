@@ -8,6 +8,7 @@ import StackStrip from "./components/StackStrip.jsx";
 import Footer from "./components/Footer.jsx";
 import ToastStack from "./components/ToastStack.jsx";
 import LoginScreen from "./components/LoginScreen.jsx";
+import LandingPage from "./components/LandingPage.jsx";
 import FacilityReporterView from "./components/FacilityReporterView.jsx";
 import { useFacilities, edgesFromFacilities } from "./hooks/useFacilities.js";
 import { useRecommendations } from "./hooks/useRecommendations.js";
@@ -26,12 +27,24 @@ import { QueuedOfflineError } from "./lib/offlineQueue.js";
 // now exist below, one per role — not one dashboard with a role flag.
 export default function App() {
   const session = useAuth();
+  const [showLogin, setShowLogin] = useState(false);
 
   if (session.loading) {
     return <div className="wrap" style={{ padding: "120px 32px", textAlign: "center" }}>Loading…</div>;
   }
   if (!session.user) {
-    return <LoginScreen onLogin={session.login} />;
+    // Anonymous visitors see the public landing page first (explains the
+    // product, the 3D network visual, who each role is for) rather than a
+    // bare login form with no context — clicking "Sign in" anywhere on it
+    // reveals the actual form. Refreshing/deep-linking always lands back on
+    // the landing page (showLogin is local component state, not a route),
+    // which is the intended behavior here — there's no dedicated /login URL
+    // to deep-link to yet.
+    return showLogin ? (
+      <LoginScreen onLogin={session.login} onBack={() => setShowLogin(false)} />
+    ) : (
+      <LandingPage onEnter={() => setShowLogin(true)} />
+    );
   }
   if (!session.role) {
     return (

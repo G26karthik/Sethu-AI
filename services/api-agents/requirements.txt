@@ -1,0 +1,12 @@
+# Kept in lockstep with dashboard/requirements.txt (Vercel deployment) for
+# the two agent modules this service imports (forecast.py, allocate.py).
+# Do not let these drift from dashboard/requirements.txt's pins without a
+# reason -- same business logic runs on both deployments.
+firebase-admin==6.6.0
+pulp==2.9.0
+
+# Cloud Run-specific additions (not needed by the Vercel deployment, which
+# uses Vercel's own Python BaseHTTPRequestHandler runtime instead of a WSGI
+# server):
+flask==3.1.0
+gunicorn==23.0.0

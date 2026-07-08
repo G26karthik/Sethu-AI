@@ -3499,6 +3499,20 @@ environment (`vercel` CLI is not installed here), so `dashboard/.env` covers
 local `vercel dev` testing only for now, per `docs/SETUP.md` section 4's
 existing two-tier (local `.env` vs. Vercel dashboard) instructions.
 
+**Correction (post-submission upgrade session):** the paragraph above is
+stale as of the actual production deploy that happened later the same day —
+a Vercel project was linked and a real deploy went live (see the browser
+click-through and multilingual-extraction results elsewhere in this
+document, both of which required live Gemini/Twilio/OpenRouteService calls
+from the deployed environment, not local `vercel dev`). Directly verified
+this session, not assumed: `npx vercel env ls production` against the live
+project shows all 6 secrets present in Production —
+`FIREBASE_SERVICE_ACCOUNT`, `GEMINI_API_KEY`, `TWILIO_ACCOUNT_SID`,
+`TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`, `OPENROUTESERVICE_API_KEY`, all
+added ~13h before this check. So the "not yet pushed" line above describes a
+state that no longer held by the time of the real production deploy — left
+in place above rather than silently rewritten, corrected here instead.
+
 ### 14.1 OpenRouteService wired into `allocate.py` for real (closes §10.5's deferral)
 
 §10.5 disclosed the OpenRouteService swap as a **documentation-only**
@@ -3829,3 +3843,316 @@ Auth user list showing exactly one account and by there being no mechanism
 by which anyone else could have learned it existed. This was a real defect
 live in production for real hours, not a theoretical one caught in review —
 it simply had no one but its own creator in a position to exploit it.
+
+## 15. Post-submission upgrade: Phase 1 fixes + Phase 2 Cloud Run migration groundwork
+
+With the hackathon deadline passed, the project owner asked for a genuine
+upgrade pass, not deadline patchwork — and specifically flagged that the
+Vercel deployment was a budget-driven compromise, not the intended target: a
+real Google Cloud migration was always the goal once billing was no longer a
+zero-budget constraint. Full design in
+`C:\Users\saita\.claude\plans\golden-questing-peacock.md` (this repo's own
+plan-mode workflow file, referenced here for anyone reconstructing the
+reasoning later).
+
+### 15.1 Phase 1 — closed two of six known gaps
+
+- **Slack alerting for escalations**: `dashboard/lib/slackAlert.js` (new) +
+  a call site in `dashboard/api/cron/escalate-overdue-dispatches.js`,
+  best-effort/fire-and-forget (a Slack failure never blocks the actual
+  Firestore escalation write). `SLACK_ESCALATION_WEBHOOK_URL` documented in
+  `docs/SETUP.md` §4d with exact webhook-creation steps for the project
+  owner — the assistant does not and cannot create the webhook itself (it
+  lives in the owner's own Slack workspace). Channel choice (Slack over
+  email) was explicitly delegated by the owner. **Not yet live-verified**:
+  the owner chose to hold off on a Production deploy + manual cron trigger
+  this session (see §15.3) — the code is written and reviewed, not yet
+  exercised against a real overdue dispatch.
+- **Stale Vercel-env-var claim corrected**: §14 (above) originally said "not
+  yet pushed to Vercel Production env vars" because at the time no Vercel
+  project was linked. That became stale once a real production deploy
+  happened later the same day. Directly re-verified this session via
+  `npx vercel env ls production`: all 6 secrets
+  (`FIREBASE_SERVICE_ACCOUNT`, `GEMINI_API_KEY`, `TWILIO_ACCOUNT_SID`,
+  `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`, `OPENROUTESERVICE_API_KEY`)
+  are present in Production. Corrected in place at §14 rather than silently
+  rewritten — see the "Correction" paragraph inserted there.
+
+### 15.2 Phase 2 — Cloud Run migration: code groundwork done, deploy not yet run
+
+Real Google Cloud is being added as a **parallel deployment alongside
+Vercel**, not a replacement — Vercel stays live and untouched, and Twilio's
+webhook keeps pointing at Vercel. Switching that over is a separate, later,
+reversible decision, explicitly out of scope for this phase.
+
+New, additive-only (nothing under `dashboard/api/`, `dashboard/vercel.json`,
+or `dashboard/requirements.txt` was touched except one sanctioned
+9-line addition, below):
+
+- **`services/api-node/`** (new) — an Express app that imports all 7
+  existing `dashboard/api/**/*.js` handlers directly (no logic duplicated)
+  and mounts them at their identical `/api/...` paths, for Cloud Run.
+  Booted and smoke-tested **locally, for real** (not just written and
+  assumed): `GET /api/dev/health` → 200; a Twilio-signature-protected
+  webhook correctly 403'd without a valid signature and correctly reached
+  its own "empty body" 400 once signature validation was skipped for the
+  test; `POST /api/dispatches/confirm` correctly 401'd on missing auth —
+  proving JSON/urlencoded body parsing and the existing RBAC chain both
+  work unmodified under Express. Found and avoided a real bug during this
+  work: mounting the routes under an `express.Router()` prefix would have
+  silently broken Twilio signature validation (`twilioClient.js` rebuilds
+  the signed URL from `req.url`, which a sub-router strips its prefix
+  from) — routes are mounted directly on the top-level Express app instead,
+  documented in `server.js`'s own comments so a future refactor doesn't
+  reintroduce it.
+- **`services/api-agents/`** (new) — a Flask app wrapping
+  `dashboard/api/agents/forecast.py` and `allocate.py`'s `run()` functions
+  directly. Both files turned out to already separate their business logic
+  from the Vercel `BaseHTTPRequestHandler` shell cleanly, so zero
+  modification to either original file was needed — verified by reading
+  both files, not assumed from their docstrings.
+- **The one sanctioned shared-file change**: `dashboard/lib/firebaseAdmin.js`
+  gained a single additive line — `getApp()` now falls back to
+  `initializeApp()` with no explicit credentials (Application Default
+  Credentials) when `FIREBASE_SERVICE_ACCOUNT` is unset, so Cloud Run can
+  authenticate as its own IAM service account instead of shipping a
+  service-account-key env var. Vercel always sets
+  `FIREBASE_SERVICE_ACCOUNT`, so that branch is structurally unreachable on
+  Vercel — confirmed via `git diff` that the existing `cert(loadCredential())`
+  path is byte-for-byte unchanged. The equivalent Python change
+  (`services/api-agents/app.py` calling `firebase_admin.initialize_app()`
+  before importing `forecast`/`allocate`) required **no edit at all** to
+  either Python file, since their own `_get_app()` already guarded on
+  `firebase_admin._apps` being populated.
+- **`firebase.json`** gained a `hosting` block: `/api/**` rewrites to the
+  new `setu-api-node` Cloud Run service, region `asia-south1` — verified as
+  the project's real Firestore location via
+  `gcloud firestore databases describe --project=setu-health-net`
+  (`asia-south1`, not assumed), so compute and data are co-located. A
+  catch-all SPA rewrite to `/index.html` follows it.
+- **`.firebaserc`** added, pointing `default` at `setu-health-net`.
+- Both services' READMEs document the recommended `gcloud run deploy` flags,
+  including `--min-instances 0` + `--max-instances 3` on both services —
+  the real cost guard (a hard cap on worst-case spend), not the GCP budget
+  alert alone, which is only reactive. Neither service has an
+  `--allow-unauthenticated` flag by default; Firebase Hosting's Cloud Run
+  integration auto-grants its own invoker permission, so the frontend still
+  works through the rewrite. If Twilio is ever pointed at this service's
+  own URL directly (a later cutover decision), that flag needs revisiting.
+
+### 15.3 Live verification, after re-confirming authorization
+
+The project owner initially said "hold off entirely" on deploying + live
+testing, then later said "continue until you complete end to end." Rather
+than treat the second, broader instruction as silently overriding the
+specific earlier decline, this was surfaced back to the owner explicitly and
+re-confirmed ("Yes, do both") before any production deploy or data-mutating
+action proceeded — consistent with this project's standing discipline of not
+assuming authorization it doesn't clearly have.
+
+- **Vercel Production redeployed** with the Phase 1 Slack-alerting code and
+  the Phase 2 `firebaseAdmin.js` ADC addition — `npx vercel --prod`,
+  deployment `dpl_GDGF5kNiLV6iVJ2cxCsbxaM76ZWZ`, `READY`, aliased at
+  `dashboard-five-eta-84.vercel.app`.
+- **Escalation cron live-fired for real**: seeded one disposable, clearly
+  labeled test dispatch (`item: "Test-Escalation-Item"`,
+  `recommendation_id` prefixed `TEST-ESCALATION-VERIFY-`,
+  `expected_arrival_at` 2h in the past), then `curl`'d the deployed
+  `/api/cron/escalate-overdue-dispatches` directly. Response:
+  `{"ok":true,"checkedCount":1,"escalatedCount":1,"escalatedIds":["E9jJjM6yTSpDtg7rmqQm"]}`.
+  Re-read the document directly afterward (not just trusted the API
+  response): `status: "escalated"`, real `escalated_at` server timestamp
+  present. `SLACK_ESCALATION_WEBHOOK_URL` is not yet set on Vercel, so the
+  Slack call itself took its documented `not_configured` no-op branch — the
+  escalation logic is proven live, the Slack delivery specifically still
+  needs the owner to complete `docs/SETUP.md` §4d. Test dispatch document
+  deleted afterward; the real `audit_log` entry the cron wrote is left in
+  place, same "don't scrub the real audit trail of a disclosed test"
+  approach used earlier in this document for the cross-district isolation
+  check's test account.
+- **Offline queue verified live in a real browser, end to end**: navigated
+  Playwright to the deployed dashboard (already signed in as the existing
+  real `district_approver` test account from earlier in the project's
+  history, `karthikofficialmain+setu-approver@gmail.com`) — a fresh
+  disposable account was provisioned first but turned out unnecessary once
+  the existing session was found already authenticated, so it was deleted
+  again immediately (Auth record + orphaned `users/{uid}` Firestore mirror
+  doc, both removed) rather than left as clutter. Set `page.context().setOffline(true)`,
+  clicked **Approve** on a real pending recommendation (7 units Paracetamol,
+  PHC-05 → PHC-04). Read `setu-offline-queue`'s IndexedDB directly
+  (not inferred from a toast): one queued entry,
+  `{"url":"/api/recommendations/decide","body":{"recommendationId":"Aaufu2cD9jh4m4gDEwJe","decision":"approve"},...}`.
+  Set `setOffline(false)`; within 3s the IndexedDB queue was empty again.
+  Read the actual `recommendations/Aaufu2cD9jh4m4gDEwJe` Firestore document
+  afterward: `status: "approved"`, `decided_by:
+  "karthikofficialmain+setu-approver@gmail.com"`, a real `decided_at`
+  timestamp matching the replay window. This is real production data (a
+  genuinely pending recommendation that is now genuinely approved), not
+  disposable test data, so nothing was cleaned up afterward — same
+  treatment as the earlier "real Approve click" verification elsewhere in
+  this document. Screenshots saved at
+  `.playwright-mcp/offline-queue-01-queued-offline.png` and
+  `.playwright-mcp/offline-queue-02-replayed-online.png`.
+
+### 15.4 What's still explicitly NOT done in this phase
+
+Stated plainly rather than left to be discovered later:
+
+- **No live `gcloud run deploy`/`firebase deploy` for the Cloud Run
+  services has been run.** `services/api-node/` and `services/api-agents/`
+  are code-complete and locally smoke-tested where a local run was possible
+  (Node service only — Docker itself was never actually built/run since no
+  Docker daemon was available in this environment; the Python service's
+  imports were verified via `py_compile` and direct reading, not an actual
+  container boot).
+- **Blaze billing precondition**: directly checked via
+  `gcloud billing projects describe setu-health-net` —
+  `billingEnabled: False` as of this write-up. Cloud Run, Secret Manager,
+  and Cloud Scheduler all require it, and adding a payment method is
+  something only the project owner can do — every remaining Phase 2 step
+  (Secret Manager migration, the actual Cloud Run deploys, the GCP budget
+  alert, the Cloud Scheduler job) is blocked on this specific precondition,
+  not on anything code-related.
+- **The escalation cron's real idempotency was directly re-read and
+  confirmed** (its own transaction re-checks `status ===
+  DISPATCH_STATUS_IN_TRANSIT` before escalating), which resolves the open
+  "decision point" the plan flagged about running Vercel's cron and Cloud
+  Scheduler concurrently — both can safely coexist without a
+  double-escalation risk once Cloud Scheduler exists. Not yet acted on
+  since Cloud Scheduler doesn't exist yet (blocked on the same billing
+  precondition above).
+- ABDM real registry IDs and native-speaker Telugu/Hindi review remain
+  exactly as disclosed in earlier sections — human-only steps, unchanged by
+  this session's work.
+
+### 15.5 Phase 2 completed live, same day, once billing was enabled
+
+The project owner added a Blaze billing card later the same day. Directly
+re-checked, not assumed: `gcloud billing projects describe setu-health-net`
+→ `billingEnabled: True`, `billingAccounts/01823F-7E6056-2B76B3`. Everything
+below is real, verified infrastructure — not a written-but-undeployed plan.
+
+**Cost guardrails (§2.1):**
+- GCP budget alert created: `gcloud billing budgets create`, $10/month,
+  threshold rules at 50%/100%/150%, scoped to `setu-health-net` only
+  (`--filter-projects=projects/1030742812569`), default IAM-recipient email
+  notifications left on.
+- Both Cloud Run services deployed with `--min-instances=0
+  --max-instances=3` — scale-to-zero plus a hard cap, the real cost
+  protection (the budget alert is reactive, this is preventive).
+- Region: `asia-south1` for both services, confirmed as Firestore's real
+  location via `gcloud firestore databases describe` before deploying, not
+  guessed.
+
+**Secrets (§2.2):** `GEMINI_API_KEY`, `TWILIO_ACCOUNT_SID`,
+`TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`, `OPENROUTESERVICE_API_KEY`
+pushed into Secret Manager — values read from `dashboard/.env` and piped
+directly to `gcloud secrets create`, never echoed to any log or transcript.
+A new, dedicated, least-privilege service account
+(`setu-cloud-run@setu-health-net.iam.gserviceaccount.com`, created only
+after explicit owner confirmation — the auto-mode classifier correctly
+blocked the first, un-confirmed attempt) holds exactly two grants:
+`roles/datastore.user` (project-level, Firestore has no finer grain) and
+`roles/secretmanager.secretAccessor` on each of the 5 secrets individually
+(not project-wide). `FIREBASE_SERVICE_ACCOUNT` is deliberately absent from
+both services' env/secrets — confirmed live via `/api/dev/health`:
+`"FIREBASE_SERVICE_ACCOUNT": false` on Cloud Run, `true` on Vercel, exactly
+as designed.
+
+**Both Cloud Run services deployed and real-tested (§2.3, §2.4):**
+- `setu-api-node` → `https://setu-api-node-1030742812569.asia-south1.run.app`
+- `setu-api-agents` → `https://setu-api-agents-1030742812569.asia-south1.run.app`
+- Built via Cloud Build (`gcloud builds submit`, both `SUCCESS`) into a new
+  Artifact Registry repo (`setu-services`, `asia-south1`) — a small
+  `cloudbuild.yaml` was added to each service directory because
+  `gcloud run deploy --source` can't use a Dockerfile outside its own
+  source root, and both Dockerfiles need the repo root as build context.
+- **Real gap found and fixed live, not left broken:** the first end-to-end
+  test (hitting `/api/dev/simulate`, the same "Simulate a new report"
+  button already live on the dashboard) surfaced a genuine 403 — Cloud
+  Run's IAM front end rejects unauthenticated service-to-service calls,
+  which Vercel's single-deployment model never had to deal with (the
+  Node→Python forecast-trigger self-call, and the Python service's own
+  internal forecast→allocate self-call, were both plain unauthenticated
+  `fetch`/`urlopen` calls on Vercel). Given a direct choice, the owner chose
+  the more secure fix over the simpler one: real Cloud Run identity-token
+  auth, not opening the agents service to the public. Implemented as one
+  small, symmetric, guarded addition to each side:
+  - `dashboard/lib/intakePipeline.js`: new `getCloudRunIdToken(audience)`
+    helper, gated on `process.env.K_SERVICE` (a Cloud Run-only env var,
+    absent on Vercel) — fetches a real Google-signed identity token from the
+    GCE metadata server and attaches it as `Authorization: Bearer` only when
+    running on Cloud Run. Vercel's call is byte-for-byte unchanged (the
+    guard returns `null` immediately there).
+  - `dashboard/api/agents/forecast.py`: matching `_cloud_run_id_token()`
+    helper, same `K_SERVICE` guard, for the forecast→allocate self-call.
+  - `services/api-agents/app.py`: added `/api/agents/forecast` and
+    `/api/agents/allocate` route aliases (alongside the existing
+    `/forecast`/`/allocate`) so the shared caller code's hardcoded
+    Vercel-shaped paths resolve without any change to the shared files
+    beyond the two auth helpers above.
+  - `setu-cloud-run` (the one service account both services run as) was
+    granted `roles/run.invoker` on `setu-api-agents` specifically, so the
+    identity token it presents is actually accepted.
+  - Both images rebuilt and redeployed after this fix; **re-tested and
+    confirmed working end to end**: `POST /api/dev/simulate` → real Gemini
+    extraction → real `raw_reports` write → authenticated Node→Agents call
+    (no more 403) → real forecast computed → authenticated internal
+    forecast→allocate self-call → real `transportation_lp_v2` LP solve →
+    real `recommendations` document created
+    (`PL2HAm1FARX4708nWgSI`). This is the same pipeline already verified on
+    Vercel, now proven live on the GCP mirror too, not assumed to work by
+    analogy.
+  - Left as `--no-allow-unauthenticated` (private):
+    `setu-api-agents` — the owner's explicit, considered choice, more
+    conservative than the simpler "make it public" alternative that was
+    offered and declined.
+
+**Firebase Hosting (§2.5):** deployed via `firebase deploy --only hosting`
+to `https://setu-health-net.web.app`, `/api/**` rewritten to `setu-api-node`
+in `asia-south1`. **A second real gap found and disclosed rather than
+silently worked around:** Firebase Hosting's documented "automatically
+grants its own service agent invoker permission" behavior did not actually
+apply here — `gcloud run services get-iam-policy setu-api-node` showed an
+empty policy after the Hosting deploy, and the documented service-agent
+identity (`service-1030742812569@gcp-sa-firebasehosting.iam.gserviceaccount.com`)
+did not exist; provisioning it needed `gcloud beta services identity
+create`, which needs the `beta` gcloud component, which could not install
+non-interactively in this environment. Given a direct choice between
+further IAM plumbing (uncertain time cost) and matching Vercel's own
+existing exposure exactly (Vercel's `dashboard/api/**/*.js` functions have
+zero infra-level auth today — app-layer RBAC in `decide.js`/`confirm.js`
+and Twilio signature validation are the only real gates, on Vercel or
+here), the owner chose parity: `setu-api-node` was made public
+(`--member=allUsers --role=roles/run.invoker`). This is **not a security
+regression relative to the live Vercel deployment**, just the same posture
+replicated onto Cloud Run. Verified live afterward:
+`curl https://setu-health-net.web.app/api/dev/health` → real 200 response
+through the Hosting rewrite; a real Playwright navigation to
+`https://setu-health-net.web.app/` rendered the live dashboard with zero
+console errors (screenshot:
+`.playwright-mcp/gcp-mirror-live-dashboard.png`).
+
+**Cloud Scheduler (§2.6):** job `setu-escalate-overdue-dispatches` created,
+`asia-south1`, schedule `0 3 * * *` UTC (matching Vercel's existing cron
+exactly), OIDC-authenticated as `setu-cloud-run`, targeting
+`setu-api-node`'s `/api/cron/escalate-overdue-dispatches`. Manually
+triggered once with explicit owner confirmation (a real check against
+whatever's genuinely overdue right now, not fabricated data) — confirmed
+via direct Cloud Run request logs (`gcloud logging read`), not just the
+scheduler's own self-reported status: a real `200` response logged at the
+exact trigger timestamp (`2026-07-09T07:14:39Z`). Both crons (Vercel's and
+this one) can safely coexist going forward — the handler's own transaction
+re-checks `status === DISPATCH_STATUS_IN_TRANSIT` before escalating, so a
+double-fire is a safe no-op, not a double-escalation, as already confirmed
+by direct code read in §15.4.
+
+**Vercel re-confirmed untouched throughout:** `curl
+https://dashboard-five-eta-84.vercel.app/api/dev/health` after all of the
+above → still live, still `200`, `FIREBASE_SERVICE_ACCOUNT: true` there as
+expected (its own credential path, unaffected by any Cloud Run/ADC work).
+Two fully independent, fully working deployments of the same application
+now exist against the same Firestore/Auth backend, exactly as scoped —
+Twilio's live webhook still points at Vercel only; pointing it at the GCP
+mirror instead remains a separate, later, reversible decision, still
+untouched by this session.

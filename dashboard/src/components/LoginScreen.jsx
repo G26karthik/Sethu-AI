@@ -6,7 +6,7 @@ import { useState } from "react";
 // self-service "sign up" here — accounts are provisioned with
 // scripts/create_user.mjs (see that file's header comment for why an
 // in-app admin flow is out of scope for Block A).
-export default function LoginScreen({ onLogin }) {
+export default function LoginScreen({ onLogin, onBack }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState(null);
@@ -62,6 +62,11 @@ export default function LoginScreen({ onLogin }) {
           No account yet? Ask whoever holds the deployment's service account to run{" "}
           <code>scripts/create_user.mjs</code> — see <code>docs/SETUP.md</code>.
         </p>
+        {onBack && (
+          <button type="button" className="login-back" onClick={onBack}>
+            ← Back
+          </button>
+        )}
       </form>
     </div>
   );

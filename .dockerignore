@@ -1,0 +1,15 @@
+# Applies to any `docker build .` from the repo root (e.g.
+# services/api-node/Dockerfile, services/api-agents/Dockerfile).
+#
+# node_modules in particular matters for services/api-node/Dockerfile:
+# that image installs dependencies fresh at /app (see its own comments),
+# and a stray dashboard/node_modules or services/api-node/node_modules
+# copied in from the host would shadow that install non-deterministically.
+node_modules/
+**/node_modules/
+__pycache__/
+**/__pycache__/
+*.pyc
+.git/
+.env
+.env.*

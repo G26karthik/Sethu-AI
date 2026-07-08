@@ -513,6 +513,26 @@ ALLOCATION_TRIGGER_TIMEOUT_S = 10
 ALLOCATION_TRIGGER_RETRY_DELAY_S = 0.5
 
 
+def _cloud_run_id_token(audience):
+    # Post-submission upgrade, Phase 2 (docs/DECISIONS.md §15) — mirrors the
+    # same-purpose helper added to dashboard/lib/intakePipeline.js's
+    # triggerForecast(). K_SERVICE is a Cloud Run-provided env var, absent
+    # on Vercel, so this returns None there and this self-call stays exactly
+    # the plain unauthenticated request it always was on Vercel.
+    if not os.environ.get("K_SERVICE"):
+        return None
+    try:
+        req = Request(
+            "http://metadata.google.internal/computeMetadata/v1/instance/"
+            f"service-accounts/default/identity?audience={audience}",
+            headers={"Metadata-Flavor": "Google"},
+        )
+        with urlopen(req, timeout=2) as resp:
+            return resp.read().decode("utf-8")
+    except Exception:
+        return None
+
+
 def _trigger_allocation(base_url, forecast, district_id):
     # Block F.1 (docs/DECISIONS.md §13.1) — district_id is passed through
     # from what THIS function already received (run()'s own parameter,
@@ -526,10 +546,14 @@ def _trigger_allocation(base_url, forecast, district_id):
     }).encode("utf-8")
 
     def _attempt():
+        headers = {"content-type": "application/json"}
+        id_token = _cloud_run_id_token(base_url)
+        if id_token:
+            headers["authorization"] = f"Bearer {id_token}"
         req = Request(
             f"{base_url}/api/agents/allocate",
             data=payload,
-            headers={"content-type": "application/json"},
+            headers=headers,
             method="POST",
         )
         with urlopen(req, timeout=ALLOCATION_TRIGGER_TIMEOUT_S) as resp:

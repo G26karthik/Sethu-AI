@@ -108,6 +108,7 @@ Optional:
 | `GEMINI_MODEL` | e.g. `gemini-2.5-flash` | Only if you want to override the default |
 | `SKIP_TWILIO_SIGNATURE_VALIDATION` | `true` | Local testing only — **never set this in Production** |
 | `PUBLIC_BASE_URL` | Your stable production domain | Only if the automatic Host-header detection ever misbehaves |
+| `SLACK_ESCALATION_WEBHOOK_URL` | Your Slack incoming webhook URL | Only if you want overdue-dispatch escalations posted to Slack — see 4d below. Unset means dashboard-only visibility, not a broken feature |
 
 You can sanity-check which variables are actually set (without exposing
 their values) at:
@@ -264,6 +265,27 @@ No code change was needed in `create_user.mjs` for this — the `--district`
 flag and the `district_id` custom claim/Firestore field already existed
 from Block A (see `docs/DECISIONS.md` §8.3); Block F.2 only added a second
 real value for that flag to point at.
+
+## 4d. Slack alerting for escalations (post-submission upgrade, Phase 1.1)
+
+The daily escalation cron (`dashboard/api/cron/escalate-overdue-dispatches.js`)
+can post to Slack when a dispatch is escalated, on top of the dashboard-only
+visibility it already had. This is optional — leave the env var unset and
+nothing breaks, escalations just stay dashboard-only as before.
+
+1. In your Slack workspace, go to **https://api.slack.com/apps** → **Create
+   New App** → **From scratch**. Name it something like "Setu Alerts", pick
+   your workspace.
+2. In the app's settings, open **Incoming Webhooks** → toggle **Activate
+   Incoming Webhooks** on → **Add New Webhook to Workspace** → pick the
+   channel you want escalations posted to (e.g. `#setu-alerts`) → **Allow**.
+3. Copy the webhook URL it gives you (looks like
+   `https://hooks.slack.com/services/T000/B000/XXXXXXXX`).
+4. Set it as `SLACK_ESCALATION_WEBHOOK_URL` in Vercel's environment
+   variables (see section 4 above), then redeploy (`vercel --prod`).
+
+No code change needed beyond what's already shipped — the webhook URL is the
+only missing piece.
 
 ## 5. Point the Twilio Sandbox at your deployment
 

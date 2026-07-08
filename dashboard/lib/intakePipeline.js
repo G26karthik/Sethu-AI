@@ -605,13 +605,40 @@ const FORECAST_TRIGGER_RETRY_BASE_DELAY_MS = 300;
 // get a real report committed — see docs/DECISIONS.md section 12.1's
 // verification note. This is a visibility change only, not a behavior
 // change: commitReport() still calls it exactly the same way.
+// Post-submission upgrade, Phase 2 (docs/DECISIONS.md §15) — Cloud Run
+// service-to-service auth for the forecast self-call. Vercel's functions
+// share one deployment with no auth boundary between them, so this call was
+// always a plain unauthenticated fetch there. Cloud Run splits Node/Python
+// into two separate --no-allow-unauthenticated services, so the same call
+// now needs a real Google-signed identity token or Cloud Run's own IAM
+// front end rejects it with 403 before the request ever reaches Flask.
+// `K_SERVICE` is a Cloud Run-provided env var, absent on Vercel — this
+// function returns null immediately there, so triggerForecast()'s existing
+// unauthenticated call is byte-for-byte unchanged on Vercel.
+async function getCloudRunIdToken(audience) {
+  if (!process.env.K_SERVICE) return null;
+  try {
+    const res = await fetch(
+      `http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=${encodeURIComponent(audience)}`,
+      { headers: { "Metadata-Flavor": "Google" } }
+    );
+    if (!res.ok) return null;
+    return await res.text();
+  } catch {
+    return null;
+  }
+}
+
 export async function triggerForecast({ facilityId, item, baseUrl, reportId, districtId = null }) {
   try {
+    const idToken = await getCloudRunIdToken(baseUrl);
     const parsed = await withRetry(
       async () => {
+        const headers = { "content-type": "application/json" };
+        if (idToken) headers["authorization"] = `Bearer ${idToken}`;
         const res = await fetch(`${baseUrl}/api/agents/forecast`, {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers,
           // Block F.1 — district_id is passed through here (from the
           // already-resolved facility this report concerns), not
           // re-resolved inside forecast.py, per docs/DECISIONS.md §13.1.

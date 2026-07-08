@@ -43,26 +43,23 @@
 // stock. This function's only actions are a Firestore status update and an
 // audit_log entry.
 //
-// **"Notify the district office" — verified there is no such contact
-// channel to notify, rather than assumed:** grepped facilities.js, roles.js,
-// and seed.mjs for anything resembling a district-office phone number,
-// email list, or broadcast destination — none exists (every facility's own
-// contact number is null-by-default per-facility data, see seed.mjs; there
-// is no district-wide contact record anywhere). So "notify a human" here
-// concretely means "make the escalation visible in the district dashboard"
-// (see dashboard/src/components/DispatchesPanel.jsx, Block D.4) — an
-// escalated dispatch is queryable (`status == "escalated"`) and shown with a
-// visually distinct badge. It does NOT mean an out-of-band WhatsApp/SMS/
-// email alert to a specific person, because no such destination exists to
-// send one to. Inventing a placeholder destination to make this look more
-// complete than it is would be exactly the kind of fabrication this
-// codebase's discipline prohibits.
+// **"Notify the district office" — was originally left dashboard-only,
+// because no per-district contact channel existed to notify** (grepped
+// facilities.js, roles.js, and seed.mjs for anything resembling a
+// district-office phone number, email list, or broadcast destination — none
+// existed). Post-submission upgrade, Phase 1.1 (docs/DECISIONS.md): added a
+// real out-of-band channel — a Slack incoming webhook, not tied to any
+// per-facility contact record — via lib/slackAlert.js. Best-effort: a Slack
+// failure never blocks or rolls back the escalation write below, and if
+// SLACK_ESCALATION_WEBHOOK_URL isn't set, this degrades to exactly the
+// dashboard-only behavior described above, not a silent failure.
 
 import { Timestamp } from "firebase-admin/firestore";
 import { db, FieldValue } from "../../lib/firebaseAdmin.js";
 import { sendJson, methodNotAllowed } from "../../lib/httpUtil.js";
 import { auditLogInTransaction } from "../../lib/auditLog.js";
 import { DISPATCH_STATUS_IN_TRANSIT, DISPATCH_STATUS_ESCALATED } from "../../lib/dispatches.js";
+import { postSlackEscalationAlert } from "../../lib/slackAlert.js";
 
 export default async function handler(req, res) {
   if (req.method !== "GET") return methodNotAllowed(res, ["GET"]);
@@ -124,7 +121,21 @@ export default async function handler(req, res) {
         });
         return true;
       });
-      if (escalated) escalatedIds.push(doc.id);
+      if (escalated) {
+        escalatedIds.push(doc.id);
+        const data = doc.data();
+        const slackResult = await postSlackEscalationAlert({
+          id: doc.id,
+          item: data.item,
+          qty: data.qty,
+          from_facility: data.from_facility,
+          to_facility: data.to_facility,
+          eta_hours: data.eta_hours,
+        });
+        if (slackResult.status === "failed") {
+          console.error("Slack escalation alert failed", doc.id, slackResult.error);
+        }
+      }
     }
 
     return sendJson(res, 200, {

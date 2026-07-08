@@ -1,0 +1,16 @@
+{
+  "name": "setu-api-node",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Cloud Run Express host for Setu's existing Vercel Node API handlers (parallel deployment, not a replacement).",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@google/genai": "^1.9.0",
+    "express": "^4.21.2",
+    "firebase-admin": "^13.0.2",
+    "twilio": "^5.4.0"
+  }
+}

@@ -33,3 +33,9 @@ Thumbs.db
 .playwright-mcp/
 .claude/settings.local.json
 .cursor/
+.serena/
+.ruff_cache/
+
+# built/generated documents and slide assets
+*.pdf
+pitch_deck_build/render/

@@ -1,0 +1,11 @@
+steps:
+  - name: "gcr.io/cloud-builders/docker"
+    args:
+      - "build"
+      - "-f"
+      - "services/api-node/Dockerfile"
+      - "-t"
+      - "asia-south1-docker.pkg.dev/$PROJECT_ID/setu-services/setu-api-node:latest"
+      - "."
+images:
+  - "asia-south1-docker.pkg.dev/$PROJECT_ID/setu-services/setu-api-node:latest"

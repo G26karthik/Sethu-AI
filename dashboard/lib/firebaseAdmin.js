@@ -28,6 +28,15 @@ function loadCredential() {
 export function getApp() {
   const existing = getApps();
   if (existing.length) return existing[0];
+  // Cloud Run ADC support (services/api-node/, added alongside this
+  // unchanged Vercel path — see services/api-node/README.md): when
+  // FIREBASE_SERVICE_ACCOUNT is unset, fall back to initializeApp() with no
+  // explicit credentials, which auto-detects Application Default
+  // Credentials from the Cloud Run runtime's own IAM service account.
+  // Vercel always sets FIREBASE_SERVICE_ACCOUNT (see docs/SETUP.md), so
+  // this branch is never reached there — the existing cert(loadCredential())
+  // path below is byte-for-byte unchanged for that deployment.
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT) return initializeApp();
   return initializeApp({ credential: cert(loadCredential()) });
 }
 

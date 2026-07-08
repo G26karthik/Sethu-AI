@@ -4,8 +4,8 @@ export default function StackStrip() {
     ["extraction", "Gemini 2.5 Flash"],
     ["forecast", "Regression time-series (open-source, in-house)"],
     ["allocation", "PuLP transportation LP solver"],
-    ["database", "Firestore (Firebase Spark)"],
-    ["compute", "Vercel Functions (Node + Python)"],
+    ["database", "Firestore + Firebase Auth"],
+    ["compute", "Vercel Functions + Google Cloud Run (Node + Python)"],
     ["visualization", "Three.js"],
   ];
   return (
@@ -13,7 +13,7 @@ export default function StackStrip() {
       <div className="wrap">
         <div className="section-head">
           <span className="eyebrow-tag">Built on</span>
-          <h2>Zero-budget, card-free, Google Cloud–compliant.</h2>
+          <h2>Real infrastructure, real Google Cloud.</h2>
         </div>
         <div className="stack-strip">
           {items.map(([k, v]) => (
